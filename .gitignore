@@ -26,3 +26,6 @@ htmlcov/
 
 # macOS
 .DS_Store
+
+# Raw data (downloaded from official sources, not committed)
+data/raw/

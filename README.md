@@ -12,6 +12,16 @@ A RAG project built on NYC yellow taxi trip data. The current plan:
 
 January 2024 yellow taxi trip records. More data may be added later.
 
+## Data Sources
+
+All files come from the NYC Taxi and Limousine Commission (TLC). They are not committed to this repository. Download them into `data/raw/` and keep the original file names.
+
+| File | Content | Source |
+|---|---|---|
+| `yellow_tripdata_2024-01.parquet` | Trip records, January 2024 | [Direct download](https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet) |
+| `taxi_zone_lookup.csv` | Location ID to borough and zone | [Direct download](https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv) |
+| `data_dictionary_trip_records_yellow.pdf` | Official data dictionary, dated November 5, 2026 | [TLC Trip Record Data page](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) |
+
 ## Setup
 
 Requires Python 3.13.
