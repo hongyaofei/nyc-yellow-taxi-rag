@@ -33,3 +33,47 @@ pip install -r requirements.txt
 ```
 
 The project queries the files in `data/raw/` directly with DuckDB. No database server is needed.
+
+## Trip Lookup
+
+`get_trip` in `trip_lookup.py` returns the details of one trip record. It is the first tool intended for an LLM to call.
+
+```python
+from trip_lookup import get_trip
+
+get_trip("2024-01:0")
+```
+
+```python
+{
+    "trip_id": "2024-01:0",
+    "vendor_id": 2,
+    "vendor": "Curb Mobility, LLC",
+    "pickup_time": "2024-01-01 00:57:55",
+    "dropoff_time": "2024-01-01 01:17:43",
+    "pickup_borough": "Manhattan",
+    "pickup_zone": "Penn Station/Madison Sq West",
+    "dropoff_borough": "Manhattan",
+    "dropoff_zone": "East Village",
+    "trip_distance": 1.72,  # miles
+    "total_amount": 22.7,  # assumed USD
+    "payment_type": "Cash",
+    "notes": [],
+}
+```
+
+A trip ID has the form `YYYY-MM:row`: the month of the data file and the 0-based position of the record in that file. IDs are computed at query time, so replacing a data file can make an old ID point to a different record without any error.
+
+`notes` warns about a negative total or a dropoff time that is not after the pickup time. The values are returned as recorded.
+
+Invalid input does not raise an exception. The result is a dict with a single `error` key.
+
+## Tests
+
+With the data files in `data/raw/`, run:
+
+```bash
+python test_trip_lookup.py
+```
+
+The expected values apply to the January 2024 files listed above.
