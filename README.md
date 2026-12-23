@@ -29,4 +29,7 @@ Requires Python 3.13.
 ```bash
 python3.13 -m venv .venv
 source .venv/bin/activate
+pip install -r requirements.txt
 ```
+
+The project queries the files in `data/raw/` directly with DuckDB. No database server is needed.
