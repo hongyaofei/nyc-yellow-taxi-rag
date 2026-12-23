@@ -6,7 +6,7 @@ A RAG project built on NYC yellow taxi trip data. The current plan:
 
 1. Understand the data.
 2. Write a data dictionary.
-3. Build a query tool in Python that an LLM can later call.
+3. Build a query tool in Python that an LLM can later call. (First tool done: single-trip lookup.)
 
 ## Data Scope
 
@@ -73,6 +73,7 @@ Invalid input does not raise an exception. The result is a dict with a single `e
 - Only January 2024 is available.
 - A trip can be looked up only by ID. There is no search by time, location or amount yet.
 - IDs are computed at query time, so replacing a data file can make an old ID point to a different record without any error.
+- If a data file is missing, `get_trip` raises an exception instead of returning an `error` result.
 
 For data quality issues, see the [data dictionary](docs/data_dictionary.md).
 
