@@ -62,11 +62,19 @@ get_trip("2024-01:0")
 }
 ```
 
-A trip ID has the form `YYYY-MM:row`: the month of the data file and the 0-based position of the record in that file. IDs are computed at query time, so replacing a data file can make an old ID point to a different record without any error.
+A trip ID has the form `YYYY-MM:row`: the month of the data file and the 0-based position of the record in that file.
 
 `notes` warns about a negative total or a dropoff time that is not after the pickup time. The values are returned as recorded.
 
 Invalid input does not raise an exception. The result is a dict with a single `error` key.
+
+## Known Limitations
+
+- Only January 2024 is available.
+- A trip can be looked up only by ID. There is no search by time, location or amount yet.
+- IDs are computed at query time, so replacing a data file can make an old ID point to a different record without any error.
+
+For data quality issues, see the [data dictionary](docs/data_dictionary.md).
 
 ## Tests
 
