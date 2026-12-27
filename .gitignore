@@ -29,3 +29,6 @@ htmlcov/
 
 # Raw data (downloaded from official sources, not committed)
 data/raw/
+
+# Generated from the raw files
+data/processed/
