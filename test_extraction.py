@@ -7,7 +7,10 @@ import contextlib
 import io
 import shutil
 import tempfile
+from collections import Counter
 from pathlib import Path
+
+import pdfplumber
 
 import extract
 
@@ -33,6 +36,38 @@ IMAGE_COUNTS = {
     "TLC_Working_With_PARQUET.pdf": [0],
 }
 
+# (rows, columns) of each table, keyed by file and page. Header rows included.
+TABLE_SHAPES = {
+    ("data_dictionary_trip_records_yellow.pdf", 1): [(22, 2)],
+    ("TLC_Trip_Record_User_Guide.pdf", 4): [(24, 4)],
+    ("TLC_Trip_Record_User_Guide.pdf", 5): [(15, 4)],
+}
+
+FIELD_NAMES = [
+    "VendorID", "tpep_pickup_datetime", "tpep_dropoff_datetime",
+    "passenger_count", "trip_distance", "RatecodeID", "store_and_fwd_flag",
+    "PULocationID", "DOLocationID", "payment_type", "fare_amount", "extra",
+    "mta_tax", "tip_amount", "tolls_amount", "improvement_surcharge",
+    "total_amount", "congestion_surcharge", "airport_fee",
+    "cbd_congestion_fee", "request_source",
+]
+
+FIELD_CODES = {
+    "VendorID": [
+        "1 = Creative Mobile Technologies, LLC", "2 = Curb Mobility, LLC",
+        "6 = Myle Technologies Inc", "7 = Helix",
+    ],
+    "RatecodeID": [
+        "1 = Standard rate", "2 = JFK", "3 = Newark",
+        "4 = Nassau or Westchester", "5 = Negotiated fare", "6 = Group ride",
+        "99 = Null/unknown",
+    ],
+    "payment_type": [
+        "0 = Flex Fare trip", "1 = Credit card", "2 = Cash", "3 = No charge",
+        "4 = Dispute", "5 = Unknown", "6 = Voided trip",
+    ],
+}
+
 
 def check_pages(docs):
     for name, count in PAGE_COUNTS.items():
@@ -51,15 +86,85 @@ def check_images(docs):
         assert actual == counts, f"{name}: {actual}"
 
 
+def page_blocks(docs, name, number):
+    """Return the blocks of one page. Page numbers start at 1."""
+    return docs[name]["pages"][number - 1]["blocks"]
+
+
 def page_lines(docs, name, number):
-    """Return the text lines of one page. Page numbers start at 1."""
-    blocks = docs[name]["pages"][number - 1]["blocks"]
-    return [line for block in blocks for line in block["lines"]]
+    """Return the lines of the text blocks on one page."""
+    return [line
+            for block in page_blocks(docs, name, number)
+            if block["type"] == "text"
+            for line in block["lines"]]
+
+
+def page_text(docs, name, number):
+    """Return all text of one page, table cells included, as one string."""
+    parts = []
+    for block in page_blocks(docs, name, number):
+        if block["type"] == "table":
+            for row in block["rows"]:
+                parts += row
+        else:
+            parts += block["lines"]
+    return " ".join(" ".join(parts).split())
+
+
+def page_tables(docs, name, number):
+    """Return the rows of each table on one page."""
+    return [block["rows"]
+            for block in page_blocks(docs, name, number)
+            if block["type"] == "table"]
+
+
+def check_table_shapes(docs):
+    for name, count in PAGE_COUNTS.items():
+        for number in range(1, count + 1):
+            actual = []
+            for rows in page_tables(docs, name, number):
+                widths = {len(row) for row in rows}
+                assert len(widths) == 1, f"{name} p{number}: widths {widths}"
+                actual.append((len(rows), widths.pop()))
+            expected = TABLE_SHAPES.get((name, number), [])
+            assert actual == expected, f"{name} p{number}: {actual}"
+
+
+def check_dictionary_table(docs):
+    name = "data_dictionary_trip_records_yellow.pdf"
+    header, *rows = page_tables(docs, name, 1)[0]
+    assert header == ["Field Name", "Description"], header
+    names = [row[0] for row in rows]
+    assert names == FIELD_NAMES, names
+
+    definitions = dict(rows)
+    for field, codes in FIELD_CODES.items():
+        actual = [line for line in definitions[field].split("\n")
+                  if " = " in line]
+        assert actual == codes, f"{field}: {actual}"
+
+
+def check_hvfhs_table(docs):
+    name = "TLC_Trip_Record_User_Guide.pdf"
+    header, *first_page = page_tables(docs, name, 4)[0]
+    second_page = page_tables(docs, name, 5)[0]
+    assert header[1:] == ["License Number", "Base Name",
+                          "App Company Affiliation"], header
+    assert first_page[0] == ["HV0002", "B02914", "VULCAN CARS LLC", "Juno"], \
+        f"page 4 first row: {first_page[0]}"
+    assert first_page[-1] == ["HV0003", "B02598", "HINTER LLC", "Uber"], \
+        f"page 4 last row: {first_page[-1]}"
+    assert ["HV0003", "B02765", "GRUN LLC", "Uber"] in second_page, \
+        "page 5: the B02765 row is missing or wrong"
+
+    bases = [row[1] for row in first_page + second_page]
+    assert len(bases) == 38, f"{len(bases)} bases"
+    assert len(set(bases)) == 38, "a base number is repeated"
 
 
 def check_dictionary_text(docs):
     name = "data_dictionary_trip_records_yellow.pdf"
-    text = " ".join(page_lines(docs, name, 1))
+    text = page_text(docs, name, 1)
     for expected in ["November 05, 2026", "tpep_pickup_datetime",
                      "cbd_congestion_fee", "7 = Helix",
                      "aka “store and forward,”", "Tip amount – This field"]:
@@ -68,7 +173,7 @@ def check_dictionary_text(docs):
 
 def check_wrapped_text(docs):
     name = "TLC_Trip_Record_User_Guide.pdf"
-    text = " ".join(page_lines(docs, name, 2))
+    text = page_text(docs, name, 2)
     for expected in [
             "The portal allows users to customize the data they’d like to "
             "download before they download it,",
@@ -129,9 +234,28 @@ def check_failure_writes_nothing(docs):
             assert not output.exists(), f"{damage}: output was written"
 
 
+def count_characters(text):
+    """Count each character in the text, ignoring all whitespace."""
+    return Counter("".join(text.split()))
+
+
+def check_nothing_lost_or_repeated(docs):
+    for name in extract.SOURCE_FILES:
+        with pdfplumber.open(extract.RAW_DIR / name) as pdf:
+            for page in pdf.pages:
+                number = page.page_number
+                whole = count_characters(page.extract_text())
+                split = count_characters(page_text(docs, name, number))
+                assert split == whole, (
+                    f"{name} p{number}: lost {dict(whole - split)}, "
+                    f"extra {dict(split - whole)}")
+
+
 CHECKS = [check_pages, check_sources, check_images, check_dictionary_text,
           check_wrapped_text, check_code_lines, check_rerun_is_identical,
-          check_failure_writes_nothing]
+          check_failure_writes_nothing, check_table_shapes,
+          check_dictionary_table, check_hvfhs_table,
+          check_nothing_lost_or_repeated]
 
 
 def main():

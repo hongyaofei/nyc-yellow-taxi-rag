@@ -1,4 +1,4 @@
-"""Extract text page by page from the source PDFs into JSON files.
+"""Extract text and tables page by page from the source PDFs into JSON files.
 
 Run with: python extract.py
 """
@@ -21,10 +21,29 @@ SOURCE_FILES = [
 ]
 
 
+def clean_rows(rows):
+    """Drop empty cells, then drop rows that have no cells left."""
+    cleaned = [[cell for cell in row if cell] for row in rows]
+    return [row for row in cleaned if row]
+
+
+def text_block(page, top, bottom):
+    """Return the text between two heights as a list of zero or one block."""
+    if bottom <= top:
+        return []
+    text = page.within_bbox((0, top, page.width, bottom)).extract_text()
+    return [{"type": "text", "lines": text.split("\n")}] if text else []
+
+
 def extract_page(page):
     """Return one page as a record. Page numbers are physical and one-based."""
-    text = page.extract_text()
-    blocks = [{"type": "text", "lines": text.split("\n")}] if text else []
+    blocks = []
+    top = 0
+    for table in sorted(page.find_tables(), key=lambda table: table.bbox[1]):
+        blocks += text_block(page, top, table.bbox[1])
+        blocks.append({"type": "table", "rows": clean_rows(table.extract())})
+        top = table.bbox[3]
+    blocks += text_block(page, top, page.height)
     return {
         "page": page.page_number,
         "image_count": len(page.images),
@@ -50,15 +69,22 @@ def report(document):
     """Print the counts for one document and warn about pages without text."""
     characters = 0
     images = 0
+    tables = 0
     for page in document["pages"]:
         images += page["image_count"]
         if not page["blocks"]:
             print(f"  WARNING: page {page['page']} has no extractable text.")
         for block in page["blocks"]:
-            for line in block["lines"]:
-                characters += len(line)
+            if block["type"] == "table":
+                tables += 1
+                for row in block["rows"]:
+                    for cell in row:
+                        characters += len(cell)
+            else:
+                for line in block["lines"]:
+                    characters += len(line)
     print(f"{document['source_file']}: {document['page_count']} pages, "
-          f"{characters} characters, {images} images")
+          f"{characters} characters, {tables} tables, {images} images")
 
 
 def main():

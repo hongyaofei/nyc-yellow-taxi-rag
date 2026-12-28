@@ -7,6 +7,7 @@ A RAG project built on NYC yellow taxi trip data. The current plan:
 1. Understand the data.
 2. Write a data dictionary.
 3. Build a query tool in Python that an LLM can later call. (First tool done: single-trip lookup.)
+4. Answer questions about the TLC documents with cited sources. (First step done: PDF text extraction.)
 
 ## Data Scope
 
@@ -32,7 +33,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-The project queries the files in `data/raw/` directly with DuckDB. No database server is needed.
+Trip lookup queries the files in `data/raw/` directly with DuckDB. No database server is needed. PDF text is extracted with pdfplumber.
 
 ## Trip Lookup
 
@@ -68,6 +69,24 @@ A trip ID has the form `YYYY-MM:row`: the month of the data file and the 0-based
 
 Invalid input does not raise an exception. The result is a dict with a single `error` key.
 
+## PDF Extraction
+
+`extract.py` reads three TLC documents from `data/raw/`:
+
+- `data_dictionary_trip_records_yellow.pdf`
+- `TLC_Trip_Record_User_Guide.pdf`
+- `TLC_Working_With_PARQUET.pdf`
+
+```bash
+python extract.py
+```
+
+It writes one JSON file per document to `data/processed/extracted/`, which is not committed. Each page keeps its page number and lists its content in reading order: text blocks as lines, tables as rows of cells. Images are counted but not read.
+
+If a document is missing or unreadable, the script reports it and writes nothing.
+
+What was checked by hand and what is not extracted is recorded in the [extraction review](docs/extraction_review.md).
+
 ## Known Limitations
 
 - Only January 2024 is available.
@@ -79,10 +98,11 @@ For data quality issues, see the [data dictionary](docs/data_dictionary.md).
 
 ## Tests
 
-With the data files in `data/raw/`, run:
+With the data files and the three documents in `data/raw/`, run:
 
 ```bash
 python test_trip_lookup.py
+python test_extraction.py
 ```
 
-The expected values apply to the January 2024 files listed above.
+The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction apply to the exact document versions whose SHA-256 is recorded in `test_extraction.py`.
