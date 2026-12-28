@@ -6,6 +6,7 @@ Run with: python extract.py
 import hashlib
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pdfplumber
@@ -31,8 +32,35 @@ def text_block(page, top, bottom):
     """Return the text between two heights as a list of zero or one block."""
     if bottom <= top:
         return []
-    text = page.within_bbox((0, top, page.width, bottom)).extract_text()
-    return [{"type": "text", "lines": text.split("\n")}] if text else []
+    region = page.within_bbox((0, top, page.width, bottom))
+    text = region.extract_text()
+    if not text:
+        return []
+    lines = text.split("\n")
+    return [{"type": "text", "lines": lines,
+             "layout": line_layout(region, lines)}]
+
+
+def line_layout(region, lines):
+    """Return the gap above, font size and font name of each line.
+
+    The gap is in points and is None for the first line of a block. Size and
+    font are those of most characters in the line.
+    """
+    measured = region.extract_text_lines()
+    if [line["text"] for line in measured] != lines:
+        raise ValueError(f"page {region.page_number}: layout does not match")
+
+    layout = []
+    bottom = None
+    for line in measured:
+        fonts = Counter((round(char["size"], 1), char["fontname"])
+                        for char in line["chars"] if char["text"].strip())
+        (size, font), _ = fonts.most_common(1)[0]
+        gap = None if bottom is None else round(line["top"] - bottom, 1)
+        layout.append({"gap": gap, "size": size, "font": font})
+        bottom = line["bottom"]
+    return layout
 
 
 def extract_page(page):

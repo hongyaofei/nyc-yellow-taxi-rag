@@ -191,6 +191,37 @@ def check_code_lines(docs):
         assert expected in lines, f"missing line: {expected}"
 
 
+def layout_of(docs, name, number, start):
+    """Return the layout of the first line on a page that begins with start."""
+    for block in page_blocks(docs, name, number):
+        if block["type"] == "text":
+            for line, layout in zip(block["lines"], block["layout"]):
+                if line.startswith(start):
+                    return layout
+    raise AssertionError(f"{name} p{number}: no line begins {start!r}")
+
+
+def check_layout(docs):
+    for name in PAGE_COUNTS:
+        for page in docs[name]["pages"]:
+            for block in page["blocks"]:
+                if block["type"] == "text":
+                    assert len(block["layout"]) == len(block["lines"]), \
+                        f"{name} p{page['page']}: counts differ"
+
+    name = "TLC_Trip_Record_User_Guide.pdf"
+    heading = layout_of(docs, name, 1, "Data timeline")
+    assert heading["font"].endswith("Bold"), heading
+    assert heading["size"] == 11.0 and heading["gap"] > 10, heading
+    wrapped = layout_of(docs, name, 1, "for licensing")
+    assert wrapped["size"] == 10.0 and wrapped["gap"] < 5, wrapped
+    paragraph = layout_of(docs, name, 1, "In each trip record")
+    assert paragraph["gap"] > 10, paragraph
+    # The footnote starts with a small marker; the line's own size is larger.
+    footnote = layout_of(docs, name, 1, "1 A single company")
+    assert footnote["gap"] > 10, footnote
+
+
 def run_main(output_dir, raw_dir=extract.RAW_DIR):
     """Run extract.main with other folders and capture what it prints."""
     originals = extract.RAW_DIR, extract.OUTPUT_DIR
@@ -255,7 +286,7 @@ CHECKS = [check_pages, check_sources, check_images, check_dictionary_text,
           check_wrapped_text, check_code_lines, check_rerun_is_identical,
           check_failure_writes_nothing, check_table_shapes,
           check_dictionary_table, check_hvfhs_table,
-          check_nothing_lost_or_repeated]
+          check_nothing_lost_or_repeated, check_layout]
 
 
 def main():
