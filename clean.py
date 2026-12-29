@@ -1,6 +1,8 @@
 """Clean the extracted JSON into paragraphs with document dates.
 
-Page headers and page numbers are removed, and wrapped lines are joined.
+Page headers and page numbers are removed, wrapped lines are joined, the
+footnote is moved out of the running text, and sentences split by a page
+break are joined.
 
 Run with: python clean.py (after python extract.py)
 
@@ -47,6 +49,14 @@ LAST_UPDATED = re.compile(r"Last Updated (\w+ \d{1,2}, \d{4})")
 PARAGRAPH_GAP = 8
 # Markers of the items in the User Guide timeline.
 LIST_MARKERS = ("- ", "o ")
+
+# The only numbered footnote: the User Guide's marker and the note's opening.
+FOOTNOTE_MARKER = "their bases1."
+FOOTNOTE_START = "1 A single company"
+# A paragraph ending in one of these is complete.
+SENTENCE_ENDS = (".", "!", "?", ":")
+# How many paragraphs continue onto the next page in each document.
+EXPECTED_JOINS = {DICTIONARY: 0, USER_GUIDE: 2, PARQUET: 0}
 
 
 def iso_date(text):
@@ -156,6 +166,81 @@ def paragraphs(block):
     return result
 
 
+def document_blocks(pages):
+    """Return the blocks of all pages in one list, each with its page."""
+    blocks = []
+    for page in pages:
+        for block in page["blocks"]:
+            if block["type"] == "table":
+                blocks.append({"type": "table", "pages": [page["page"]],
+                               "rows": block["rows"]})
+            else:
+                blocks += [{"type": item["type"], "pages": [page["page"]],
+                            "text": item["text"]}
+                           for item in paragraphs(block)]
+    return blocks
+
+
+def only_index(blocks, label, matches):
+    """Return the position of the single text block that matches."""
+    found = [index for index, block in enumerate(blocks)
+             if block["type"] != "table" and matches(block["text"])]
+    if len(found) != 1:
+        raise ValueError(f"expected one {label}, found {len(found)}")
+    return found[0]
+
+
+def edit(block, rule, after):
+    """Change the text of a block and return the record of the change."""
+    record = {"page": block["pages"][0], "rule": rule,
+              "before": block["text"], "after": after}
+    block["text"] = after
+    return record
+
+
+def move_footnote(blocks):
+    """Put the footnote right after the paragraph that refers to it.
+
+    The marker and the note are both written as [1]. Return the edits.
+    """
+    note = blocks.pop(only_index(
+        blocks, "footnote", lambda text: text.startswith(FOOTNOTE_START)))
+    index = only_index(
+        blocks, "footnote marker", lambda text: FOOTNOTE_MARKER in text)
+    reference = blocks[index]
+
+    edits = [
+        edit(reference, "footnote_marker", reference["text"].replace(
+            FOOTNOTE_MARKER, "their bases [1].")),
+        edit(note, "footnote_text", "[1] " + note["text"].removeprefix("1 ")),
+    ]
+    blocks.insert(index + 1, note)
+    return edits
+
+
+def continues(previous, block):
+    """Say whether a block finishes a paragraph begun on the page before."""
+    return (previous["type"] == block["type"] == "paragraph"
+            and block["pages"][0] == previous["pages"][-1] + 1
+            and not previous["text"].endswith(SENTENCE_ENDS)
+            and block["text"][0].islower())
+
+
+def join_across_pages(blocks):
+    """Join paragraphs split by a page break. Return the blocks and count."""
+    result = []
+    joins = 0
+    for block in blocks:
+        if result and continues(result[-1], block):
+            result[-1]["text"] = join_lines(
+                [result[-1]["text"], block["text"]])
+            result[-1]["pages"] += block["pages"]
+            joins += 1
+        else:
+            result.append(block)
+    return result, joins
+
+
 def clean_document(document):
     """Return a cleaned copy of one extracted document."""
     name = document["source_file"]
@@ -184,16 +269,13 @@ def clean_document(document):
         raise ValueError(f"{name}: removed {len(excluded)} lines, "
                          f"expected {EXPECTED_REMOVALS[name]}")
 
-    # Tables stay as they are. A text block emptied by the removals above
-    # yields no paragraphs and so disappears.
-    for page in pages:
-        blocks = []
-        for block in page["blocks"]:
-            if block["type"] == "table":
-                blocks.append(block)
-            else:
-                blocks += paragraphs(block)
-        page["blocks"] = blocks
+    blocks = document_blocks(pages)
+    edits = move_footnote(blocks) if name == USER_GUIDE else []
+    # The footnote goes first: it sits between the two halves of a sentence.
+    blocks, joins = join_across_pages(blocks)
+    if joins != EXPECTED_JOINS[name]:
+        raise ValueError(f"{name}: joined {joins} paragraphs across pages, "
+                         f"expected {EXPECTED_JOINS[name]}")
 
     return {
         "source_file": name,
@@ -201,8 +283,9 @@ def clean_document(document):
         "extractor": document["extractor"],
         "document_date": document_date,
         "page_count": document["page_count"],
-        "pages": pages,
+        "blocks": blocks,
         "excluded": excluded,
+        "edits": edits,
     }
 
 
@@ -235,7 +318,8 @@ def main():
             json.dumps(document, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8")
         print(f"{document['source_file']}: date {document['document_date']}, "
-              f"{len(document['excluded'])} removals")
+              f"{len(document['excluded'])} removals, "
+              f"{len(document['edits'])} edits")
     print(f"Output written to {OUTPUT_DIR}")
     return 0
 

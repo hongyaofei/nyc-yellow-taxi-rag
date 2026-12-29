@@ -44,15 +44,25 @@ HEADINGS = {
 }
 
 
-def page_strings(page):
-    """Return every line and table cell of one page."""
+def raw_strings(document):
+    """Return every line and table cell of the extraction output."""
     strings = []
-    for block in page["blocks"]:
+    for page in document["pages"]:
+        for block in page["blocks"]:
+            if block["type"] == "table":
+                strings += [cell for row in block["rows"] for cell in row]
+            else:
+                strings += block["lines"]
+    return strings
+
+
+def cleaned_strings(document):
+    """Return every text and table cell of the cleaned output."""
+    strings = []
+    for block in document["blocks"]:
         if block["type"] == "table":
             strings += [cell for row in block["rows"] for cell in row]
-        elif "lines" in block:  # extraction output
-            strings += block["lines"]
-        else:  # cleaned output
+        else:
             strings.append(block["text"])
     return strings
 
@@ -76,23 +86,53 @@ def check_removals(raw, cleaned):
 
 
 def check_nothing_lost_or_repeated(raw, cleaned):
+    """Cleaned text, plus removals, with edits undone, equals the input."""
     for name in extract.SOURCE_FILES:
-        for before, after in zip(raw[name]["pages"], cleaned[name]["pages"],
-                                 strict=True):
-            removed = [item["text"] for item in cleaned[name]["excluded"]
-                       if item["page"] == after["page"]]
-            whole = count_characters(page_strings(before))
-            split = count_characters(page_strings(after) + removed)
-            assert split == whole, (
-                f"{name} p{after['page']}: lost {dict(whole - split)}, "
-                f"extra {dict(split - whole)}")
+        document = cleaned[name]
+        rebuilt = count_characters(
+            cleaned_strings(document)
+            + [item["text"] for item in document["excluded"]])
+        for item in document["edits"]:
+            rebuilt -= count_characters([item["after"]])
+            rebuilt += count_characters([item["before"]])
+        whole = count_characters(raw_strings(raw[name]))
+        assert rebuilt == whole, (
+            f"{name}: lost {dict(whole - rebuilt)}, "
+            f"extra {dict(rebuilt - whole)}")
+
+
+def check_page_joins(raw, cleaned):
+    joined = [block for name in extract.SOURCE_FILES
+              for block in cleaned[name]["blocks"] if len(block["pages"]) > 1]
+    assert [block["pages"] for block in joined] == [[1, 2], [3, 4]], \
+        [block["pages"] for block in joined]
+    for block, sentence in zip(joined, [
+            "corresponding to a dataset, the download should start "
+            "automatically.",
+            "(see section on matching zone IDs below) were provided to the "
+            "TLC."], strict=True):
+        assert sentence in block["text"], f"missing: {sentence}"
+
+
+def check_footnote(raw, cleaned):
+    blocks = cleaned[clean.USER_GUIDE]["blocks"]
+    index = next(number for number, block in enumerate(blocks)
+                 if block.get("text", "").startswith("- 2019:"))
+    assert "through their bases [1]. The license" in blocks[index]["text"]
+    note = blocks[index + 1]
+    assert note["text"] == (
+        "[1] A single company may have multiple bases that they dispatch "
+        "trips through. See a complete list of app company bases on page 5."
+    ), note["text"]
+    assert note["pages"] == [1], note["pages"]
+    rules = [item["rule"] for item in cleaned[clean.USER_GUIDE]["edits"]]
+    assert rules == ["footnote_marker", "footnote_text"], rules
 
 
 def texts(cleaned, name, kind=None):
     """Return the text of every heading and paragraph, or of one kind."""
     return [block["text"]
-            for page in cleaned[name]["pages"]
-            for block in page["blocks"]
+            for block in cleaned[name]["blocks"]
             if block["type"] != "table" and kind in (None, block["type"])]
 
 
@@ -125,7 +165,7 @@ def check_paragraphs(raw, cleaned):
             "including app bases",
             "o Initial fields are dispatching base, pickup date/time, pickup "
             "location",
-            "1 A single company may have multiple bases that they dispatch "
+            "[1] A single company may have multiple bases that they dispatch "
             "trips through. See a complete list of app company bases on "
             "page 5."]:
         assert expected in guide, f"not a block: {expected}"
@@ -156,21 +196,22 @@ def check_paragraphs_not_split(raw, cleaned):
 
 def check_tables_unchanged(raw, cleaned):
     for name in extract.SOURCE_FILES:
-        before, after = [
-            [block for page in docs[name]["pages"]
-             for block in page["blocks"] if block["type"] == "table"]
-            for docs in (raw, cleaned)]
+        before = [(page["page"], block["rows"])
+                  for page in raw[name]["pages"]
+                  for block in page["blocks"] if block["type"] == "table"]
+        after = [(block["pages"][0], block["rows"])
+                 for block in cleaned[name]["blocks"]
+                 if block["type"] == "table"]
         assert before == after, name
 
 
 def check_title_and_numbers_kept(raw, cleaned):
-    first = cleaned[clean.DICTIONARY]["pages"][0]["blocks"][0]["text"]
+    blocks = cleaned[clean.DICTIONARY]["blocks"]
+    first = blocks[0]["text"]
     assert first == "Data Dictionary – Yellow Taxi Trip Records", first
-    assert cleaned[clean.DICTIONARY]["pages"][1]["blocks"] == []
+    assert all(block["pages"] == [1] for block in blocks), "page 2 has text"
 
-    text = " ".join(line
-                    for page in cleaned[clean.USER_GUIDE]["pages"]
-                    for line in page_strings(page))
+    text = " ".join(cleaned_strings(cleaned[clean.USER_GUIDE]))
     for expected in ["Last Updated September 23, 2019", "10,000", "1-263",
                      "of app company bases on page 5."]:
         assert expected in text, f"missing: {expected}"
@@ -192,8 +233,15 @@ def check_wrong_input_is_rejected(raw, cleaned):
     last = missing["pages"][1]["blocks"][-1]
     del last["lines"][-1], last["layout"][-1]
 
+    moved = clean.copy.deepcopy(raw[clean.USER_GUIDE])
+    lines = moved["pages"][0]["blocks"][0]["lines"]
+    index = next(number for number, line in enumerate(lines)
+                 if line.startswith("1 A single company"))
+    lines[index] = "A footnote with other wording"
+
     for label, document in [("changed file", changed),
-                            ("missing page number", missing)]:
+                            ("missing page number", missing),
+                            ("missing footnote", moved)]:
         try:
             clean.clean_document(document)
         except ValueError:
@@ -216,7 +264,8 @@ def check_failure_writes_nothing(raw, cleaned):
 
 CHECKS = [check_dates, check_removals, check_nothing_lost_or_repeated,
           check_headings, check_web_addresses, check_paragraphs,
-          check_paragraphs_not_split, check_tables_unchanged,
+          check_paragraphs_not_split, check_page_joins, check_footnote,
+          check_tables_unchanged,
           check_title_and_numbers_kept,
           check_input_unchanged, check_wrong_input_is_rejected,
           check_failure_writes_nothing]
