@@ -29,7 +29,7 @@ If an evaluation question depends on any of these, this decision needs to be rev
 
 ## Cleaning
 
-`clean.py` reads only the extraction output. The cleaned output of all three documents was compared with the PDF pages (AI-assisted), and `test_cleaning.py` checks that the kept text, the removed text and the recorded edits add up to the extracted text.
+`clean.py` reads only the extraction output. The cleaned output of all three documents was compared with the PDF pages (AI-assisted), and `test_cleaning.py` checks that the kept text, the removed text and the recorded edits add up to the extracted text, that the text is in the original order, and that each block is labelled with the pages it comes from. Whitespace is ignored by these checks, so word and paragraph breaks are covered only by the tests on selected passages.
 
 ### Rules
 

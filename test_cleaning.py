@@ -122,6 +122,92 @@ def check_nothing_lost_or_repeated(raw, cleaned):
             f"extra {dict(rebuilt - whole)}")
 
 
+def squash(strings):
+    """Join strings and drop all whitespace."""
+    return "".join("".join(strings).split())
+
+
+def page_streams(extracted, document):
+    """Return the text each page should still hold, in reading order."""
+    streams = {}
+    for page in extracted["pages"]:
+        text = squash(raw_strings({"pages": [page]}))
+        for item in document["excluded"]:
+            if item["page"] != page["page"]:
+                continue
+            removed = squash([item["text"]])
+            assert removed in text, f"p{page['page']}: not there: {removed}"
+            if item["rule"] == "page_number":  # the last thing on the page
+                text = text.removesuffix(removed)
+            else:
+                text = text.replace(removed, "", 1)
+        streams[page["page"]] = text
+    return streams
+
+
+def check_order_and_pages_of(extracted, document):
+    """Check reading order and page labels of one cleaned document.
+
+    The blocks must spell out the pages' text in the same order, and each
+    block must be labelled with the pages its text actually comes from.
+    """
+    name = document["source_file"]
+    streams = page_streams(extracted, document)
+    before = {item["after"]: item["before"] for item in document["edits"]}
+    blocks = []
+    for block in document["blocks"]:
+        if block["type"] == "table":
+            text = squash(cleaned_strings({"blocks": [block]}))
+        else:
+            text = squash([before.get(block["text"], block["text"])])
+        # The footnote was moved on purpose, from the end of page 1.
+        # check_footnote covers where it is now.
+        if block.get("text", "").startswith("[1] "):
+            assert streams[1].endswith(text), f"{name}: footnote not at end"
+            streams[1] = streams[1].removesuffix(text)
+        else:
+            blocks.append((block["pages"], text))
+
+    spans = {}  # page -> where its text starts and ends in the whole
+    whole = ""
+    for number, text in sorted(streams.items()):
+        spans[number] = (len(whole), len(whole) + len(text))
+        whole += text
+
+    position = 0
+    for labelled, text in blocks:
+        end = position + len(text)
+        assert whole[position:end] == text, f"{name}: out of order: {text[:50]}"
+        actual = [number for number, (first, last) in spans.items()
+                  if first < end and position < last]
+        assert labelled == actual, \
+            f"{name}: labelled {labelled}, from {actual}: {text[:50]}"
+        position = end
+    assert position == len(whole), f"{name}: text missing at the end"
+
+
+def check_order_and_pages(raw, cleaned):
+    for name in extract.SOURCE_FILES:
+        check_order_and_pages_of(raw[name], cleaned[name])
+
+
+def check_order_errors_are_caught(raw, cleaned):
+    """The check above must reject swapped blocks and a wrong page number."""
+    original = cleaned[clean.USER_GUIDE]
+    swapped = clean.copy.deepcopy(original)
+    swapped["blocks"][2:4] = swapped["blocks"][3:1:-1]
+    mislabelled = clean.copy.deepcopy(original)
+    mislabelled["blocks"][-1]["pages"] = [5]
+
+    for label, document in [("swapped blocks", swapped),
+                            ("wrong page", mislabelled)]:
+        try:
+            check_order_and_pages_of(raw[clean.USER_GUIDE], document)
+        except AssertionError:
+            continue
+        raise AssertionError(f"{label}: accepted")
+
+
 def check_page_joins(raw, cleaned):
     joined = [block for name in extract.SOURCE_FILES
               for block in cleaned[name]["blocks"] if len(block["pages"]) > 1]
@@ -353,6 +439,7 @@ def check_failure_writes_nothing(raw, cleaned):
 
 
 CHECKS = [check_dates, check_removals, check_nothing_lost_or_repeated,
+          check_order_and_pages, check_order_errors_are_caught,
           check_headings, check_web_addresses, check_paragraphs,
           check_paragraphs_not_split, check_page_joins, check_footnote,
           check_dictionary_cells, check_continued_table,
