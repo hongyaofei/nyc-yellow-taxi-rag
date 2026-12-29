@@ -1,9 +1,10 @@
-"""Clean the extracted JSON into paragraphs with document dates.
+"""Clean the extracted JSON into headings, paragraphs and tables.
 
 Page headers and page numbers are removed, wrapped lines are joined, the
 footnote is moved out of the running text, and sentences split by a page
 break are joined. Wrapped table cells are joined, and a table continued on
-the next page gets the header row repeated.
+the next page gets the header row repeated. The User Guide section about
+green taxis only is left out.
 
 Run with: python clean.py (after python extract.py)
 
@@ -63,6 +64,12 @@ EXPECTED_JOINS = {DICTIONARY: 0, USER_GUIDE: 2, PARQUET: 0}
 CODE_LINE = re.compile(r"\S+ = ")
 # How many tables continue from the page before in each document.
 EXPECTED_CONTINUATIONS = {DICTIONARY: 0, USER_GUIDE: 1, PARQUET: 0}
+
+# The User Guide section about green taxis only: from its heading up to the
+# next one. Mentions of green taxis elsewhere are shared text and are kept.
+GREEN_START = "GREEN"
+GREEN_END = "FHV Data"
+GREEN_BLOCKS = 4
 
 
 def iso_date(text):
@@ -256,6 +263,24 @@ def move_footnote(blocks):
     return edits
 
 
+def remove_green_section(blocks):
+    """Take the green taxi section out. Return the removal records."""
+    start = only_index(
+        blocks, "green heading", lambda text: text == GREEN_START)
+    end = only_index(
+        blocks, "heading after the green section",
+        lambda text: text == GREEN_END)
+    if end - start != GREEN_BLOCKS:
+        raise ValueError(f"green section: {end - start} blocks, "
+                         f"expected {GREEN_BLOCKS}")
+
+    records = [{"page": block["pages"][0], "rule": "green_taxi_section",
+                "text": block["text"]}
+               for block in blocks[start:end]]
+    del blocks[start:end]
+    return records
+
+
 def continues(previous, block):
     """Say whether a block finishes a paragraph begun on the page before."""
     return (previous["type"] == block["type"] == "paragraph"
@@ -308,7 +333,10 @@ def clean_document(document):
                          f"expected {EXPECTED_REMOVALS[name]}")
 
     blocks = document_blocks(pages)
-    edits = move_footnote(blocks) if name == USER_GUIDE else []
+    edits = []
+    if name == USER_GUIDE:
+        excluded += remove_green_section(blocks)
+        edits = move_footnote(blocks)
     # The footnote goes first: it sits between the two halves of a sentence.
     blocks, joins = join_across_pages(blocks)
     if joins != EXPECTED_JOINS[name]:

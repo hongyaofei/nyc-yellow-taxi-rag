@@ -26,7 +26,23 @@ REMOVALS = {
         (2, "Data Dictionary – Yellow Taxi Trip Records November 05, 2026 "
             "Page 2 of 2"),
     ],
-    clean.USER_GUIDE: [(number, str(number)) for number in range(1, 7)],
+    clean.USER_GUIDE: [(number, str(number)) for number in range(1, 7)] + [
+        (3, "GREEN"),
+        (3, "Green taxis, also known as boro taxis and street-hail liveries, "
+            "were introduced in August of 2013 to improve taxi service and "
+            "availability in the boroughs. Green taxis may respond to street "
+            "hails, but only in the areas indicated in green on the map (i.e. "
+            "above W 110 St/E 96th St in Manhattan and in the boroughs)."),
+        (3, "Records include fields capturing pick-up and drop-off "
+            "dates/times, pick-up and drop-off locations, trip distances, "
+            "itemized fares, rate types, payment types, and driver-reported "
+            "passenger counts. As with the yellow taxi data, these records "
+            "were collected and provided to the NYC Taxi and Limousine "
+            "Commission (TLC) by technology service providers. The trip data "
+            "was not created by the TLC, and TLC cannot guarantee their "
+            "accuracy."),
+        (3, "Data dictionary is here, in PDF format."),
+    ],
     clean.PARQUET: [],
 }
 
@@ -35,7 +51,7 @@ HEADINGS = {
     clean.USER_GUIDE: [
         "TLC Trip Records User Guide", "The TLC & Data", "Data timeline",
         "Downloading the data", "TLC WEBSITE", "NYC OPEN DATA", "Taxi Data",
-        "YELLOW", "GREEN", "FHV Data",
+        "YELLOW", "FHV Data",
         "Dispatching_base_num—MATCHING TO FHV BASES",
         "A NOTE ON SHARED TRIPS",
         "PULocationid & DOLocationID—matching zone numbers to the map",
@@ -257,6 +273,34 @@ def check_title_and_numbers_kept(raw, cleaned):
         assert expected in text, f"missing: {expected}"
 
 
+def check_shared_text_kept(raw, cleaned):
+    text = " ".join(texts(cleaned, clean.USER_GUIDE))
+    for expected in [
+            "street hail livery (green) taxis",
+            "- 2013: Green Taxis are added to the fleet.",
+            "(yellow/green/FHV)",
+            "Yellow taxis are the only vehicles permitted to respond",
+            "The trip data was not created by the TLC"]:
+        assert expected in text, f"missing: {expected}"
+
+
+def check_rerun_is_identical(raw, cleaned):
+    originals = clean.OUTPUT_DIR
+    with tempfile.TemporaryDirectory() as temp:
+        outputs = []
+        try:
+            for run in ["first", "second"]:
+                clean.OUTPUT_DIR = Path(temp, run)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    assert clean.main() == 0
+                outputs.append({path.name: path.read_bytes()
+                                for path in clean.OUTPUT_DIR.iterdir()})
+        finally:
+            clean.OUTPUT_DIR = originals
+    assert len(outputs[0]) == 3, sorted(outputs[0])
+    assert outputs[0] == outputs[1], "the two runs differ"
+
+
 def check_input_unchanged(raw, cleaned):
     for name in extract.SOURCE_FILES:
         assert raw[name] == clean.load_extracted(name), name
@@ -279,7 +323,13 @@ def check_wrong_input_is_rejected(raw, cleaned):
                  if line.startswith("1 A single company"))
     lines[index] = "A footnote with other wording"
 
+    renamed = clean.copy.deepcopy(raw[clean.USER_GUIDE])
+    for block in renamed["pages"][2]["blocks"]:
+        block["lines"] = ["Green" if line == "GREEN" else line
+                          for line in block["lines"]]
+
     for label, document in [("changed file", changed),
+                            ("missing green heading", renamed),
                             ("missing page number", missing),
                             ("missing footnote", moved)]:
         try:
@@ -307,6 +357,7 @@ CHECKS = [check_dates, check_removals, check_nothing_lost_or_repeated,
           check_paragraphs_not_split, check_page_joins, check_footnote,
           check_dictionary_cells, check_continued_table,
           check_title_and_numbers_kept,
+          check_shared_text_kept, check_rerun_is_identical,
           check_input_unchanged, check_wrong_input_is_rejected,
           check_failure_writes_nothing]
 

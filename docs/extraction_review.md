@@ -1,10 +1,12 @@
-# PDF Extraction Review
+# PDF Extraction and Cleaning Review
+
+## Extraction
 
 All 9 pages of the three source PDFs were compared visually with the output of `extract.py` (pdfplumber 0.11.11, AI-assisted). No missing text or misplaced table cells were found. The owner also checked three places against the PDFs and found them consistent: three data dictionary fields, the HVFHS table where it continues from User Guide page 4 to page 5, and the reading order beside the map on page 3.
 
 The exact file versions are pinned by SHA-256 in `test_extraction.py`.
 
-## Content That Exists Only in Images
+### Content That Exists Only in Images
 
 Image content is not extracted and no OCR is used. `image_count` in the JSON records where images are.
 
@@ -16,21 +18,50 @@ Image content is not extracted and no OCR is used. `image_count` in the JSON rec
 
 If an evaluation question depends on any of these, this decision needs to be revisited.
 
-## Known Limitations
+### Known Limitations
 
 - Link targets are not extracted. For example, "Data dictionary is here" keeps the words but not the address.
-- Font size, bold and italics are not recorded, so headings look like ordinary lines.
+- Only the most common font and size of each line are recorded, so bold words or superscripts inside a line are not marked.
 - The footnote marker on User Guide page 1 is joined to a word (`bases1.`).
 - Tables are found from their drawn borders. A table without borders would be read as ordinary text.
 - Text beside a table (left or right of it) would be missed. None of the current tables has any.
 - Empty table cells are dropped. A table with a really empty cell would have the later cells shift left. None of the current tables has one, and the tests check the column counts.
 
-## Notes for Cleaning and Chunking
+## Cleaning
 
-- A line is a layout line, not a sentence. Wrapped lines need to be joined.
-- Some URLs wrap after a hyphen that is part of the address (User Guide pages 5 and 6). The hyphen must be kept when joining.
-- Sentences continue across pages (User Guide pages 1 to 2 and 3 to 4), with page numbers and a footnote in between.
-- Page headers and page numbers are still in the text.
-- The HVFHS table on page 5 has no header row of its own. Cleaning copies the header but keeps one table per page so that citations stay exact. Chunking or retrieval must make sure that a question about the whole list gets both parts.
-- Cells keep their internal line breaks, including the `High Volume` / `License Number` header cell.
-- The source spells the lookup table address `taxi+_zone_lookup.csv`. It is kept as printed.
+`clean.py` reads only the extraction output. The cleaned output of all three documents was compared with the PDF pages (AI-assisted), and `test_cleaning.py` checks that the kept text, the removed text and the recorded edits add up to the extracted text.
+
+### Rules
+
+| Topic | Rule |
+|---|---|
+| Page furniture | Remove the data dictionary's running header (its title is kept once) and the User Guide's page numbers. |
+| Document date | Data dictionary 2026-11-05 (header), User Guide 2019-09-23 ("Last Updated" line), Parquet note undated. |
+| Paragraphs | A new one starts at a line gap of 8 pt or more, a change of font or size, or a timeline marker. |
+| Wrapped lines | Joined with a space. A line ending in a hyphen is joined directly; in these files that is always part of a web address. |
+| Headings | A single line in bold or italic. |
+| Footnote | The User Guide's footnote is written as [1] and moved after the paragraph that refers to it. |
+| Page breaks | Two paragraphs are joined when the first has no closing punctuation and the next starts in lower case. The result lists both pages. |
+| Table cells | Wrapped lines are joined. Each "code = meaning" line stays on its own line. |
+| Continued table | Kept as one table per page so that citations stay exact. The header is copied and the table is marked `continued`. |
+
+### Excluded Content
+
+- 2 running headers in the data dictionary. Page 2 holds nothing else, so it has no blocks.
+- 6 page numbers in the User Guide.
+- The green taxi section on User Guide page 3 (4 blocks). Its statements on recorded fields and accuracy also appear in the yellow taxi section. Mentions of green taxis elsewhere are kept.
+
+The removed text is listed under `excluded` in each output file, and the rewritten footnote under `edits`.
+
+### Limitations
+
+- The rules fit these three document versions only.
+- Text is kept as printed, including `FHS` and `trips records` in the shared trips note.
+- The timeline sub-item marked `o` is a separate block; nothing records that it belongs to the 2016 item.
+- "See below" and "see left" refer to images that are not in the text.
+
+## Notes for Chunking and Retrieval
+
+- A question about the whole HVFHS base list needs both parts of the table (User Guide pages 4 and 5).
+- The `o` sub-item should stay with the 2016 timeline item.
+- Where the green taxis may pick up is now only in the 2013 timeline item.

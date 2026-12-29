@@ -7,7 +7,7 @@ A RAG project built on NYC yellow taxi trip data. The current plan:
 1. Understand the data.
 2. Write a data dictionary.
 3. Build a query tool in Python that an LLM can later call. (First tool done: single-trip lookup.)
-4. Answer questions about the TLC documents with cited sources. (First step done: PDF text extraction.)
+4. Answer questions about the TLC documents with cited sources. (Done so far: PDF text extraction and cleaning.)
 
 ## Data Scope
 
@@ -81,11 +81,23 @@ Invalid input does not raise an exception. The result is a dict with a single `e
 python extract.py
 ```
 
-It writes one JSON file per document to `data/processed/extracted/`, which is not committed. Each page keeps its page number and lists its content in reading order: text blocks as lines, tables as rows of cells. Images are counted but not read.
+It writes one JSON file per document to `data/processed/extracted/`, which is not committed. Each page keeps its page number and lists its content in reading order: text blocks as lines with the spacing and font of each line, tables as rows of cells. Images are counted but not read.
 
 If a document is missing or unreadable, the script reports it and writes nothing.
 
-What was checked by hand and what is not extracted is recorded in the [extraction review](docs/extraction_review.md).
+What was checked by hand and what is not extracted is recorded in the [extraction and cleaning review](docs/extraction_review.md).
+
+## Text Cleaning
+
+`clean.py` turns the extracted JSON into headings, paragraphs and tables:
+
+```bash
+python clean.py
+```
+
+It writes one JSON file per document to `data/processed/cleaned/`, which is not committed. Each block keeps its page numbers, each document keeps its stated date, and all removed text is listed in the output. The rules are written for these three document versions; a changed file stops the run.
+
+The rules and what they leave out are described in the [extraction and cleaning review](docs/extraction_review.md#cleaning).
 
 ## Known Limitations
 
@@ -103,6 +115,7 @@ With the data files and the three documents in `data/raw/`, run:
 ```bash
 python test_trip_lookup.py
 python test_extraction.py
+python test_cleaning.py
 ```
 
-The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction apply to the exact document versions whose SHA-256 is recorded in `test_extraction.py`.
+The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction and cleaning apply to the exact document versions whose SHA-256 is recorded in `test_extraction.py`.
