@@ -198,13 +198,14 @@ def table_block(page, rows, previous):
     data and the header is copied.
     """
     rows = [[join_cell(cell) for cell in row] for row in rows]
-    continued = (previous is not None
-                 and previous["type"] == "table"
-                 and previous["pages"][-1] + 1 == page
-                 and len(previous["header"]) == len(rows[0]))
-    if continued:
+    if (previous is not None
+            and previous["type"] == "table"
+            and previous["pages"][-1] + 1 == page
+            and len(previous["header"]) == len(rows[0])):
+        continued = True
         header = list(previous["header"])
     else:
+        continued = False
         header, *rows = rows
     return {"type": "table", "pages": [page], "continued": continued,
             "header": header, "rows": rows}
