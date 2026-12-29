@@ -11,6 +11,7 @@ from pathlib import Path
 
 import clean
 import extract
+from test_extraction import FIELD_CODES, FIELD_NAMES
 
 DATES = {
     clean.DICTIONARY: "2026-11-05",
@@ -61,7 +62,11 @@ def cleaned_strings(document):
     strings = []
     for block in document["blocks"]:
         if block["type"] == "table":
-            strings += [cell for row in block["rows"] for cell in row]
+            # A continued table's header is a copy, not text from the page.
+            rows = block["rows"]
+            if not block["continued"]:
+                rows = [block["header"]] + rows
+            strings += [cell for row in rows for cell in row]
         else:
             strings.append(block["text"])
     return strings
@@ -194,15 +199,50 @@ def check_paragraphs_not_split(raw, cleaned):
         assert any(expected in text for text in guide), f"split: {expected}"
 
 
-def check_tables_unchanged(raw, cleaned):
-    for name in extract.SOURCE_FILES:
-        before = [(page["page"], block["rows"])
-                  for page in raw[name]["pages"]
-                  for block in page["blocks"] if block["type"] == "table"]
-        after = [(block["pages"][0], block["rows"])
-                 for block in cleaned[name]["blocks"]
-                 if block["type"] == "table"]
-        assert before == after, name
+def tables(cleaned, name):
+    return [block for block in cleaned[name]["blocks"]
+            if block["type"] == "table"]
+
+
+def check_dictionary_cells(raw, cleaned):
+    table, = tables(cleaned, clean.DICTIONARY)
+    assert table["header"] == ["Field Name", "Description"], table["header"]
+    names = [row[0] for row in table["rows"]]
+    assert names == FIELD_NAMES, names
+
+    definitions = dict(table["rows"])
+    for field, codes in FIELD_CODES.items():
+        lines = definitions[field].split("\n")
+        assert lines[1:] == codes, f"{field}: {lines}"
+
+    assert definitions["store_and_fwd_flag"].split("\n") == [
+        "This flag indicates whether the trip record was held in vehicle "
+        "memory before sending to the vendor, aka “store and forward,” "
+        "because the vehicle did not have a connection to the server.",
+        "Y = store and forward trip",
+        "N = not a store and forward trip"]
+    assert definitions["fare_amount"] == (
+        "The time-and-distance fare calculated by the meter. For additional "
+        "information on the following columns, see "
+        "https://www.nyc.gov/site/tlc/passengers/taxi-fare.page")
+    assert definitions["request_source"].split("\n")[1:] == [
+        "CC = Call center (required for accessible dispatch)",
+        "A = Company's own app", "HVXXXX = High volume ID",
+        "EHXXXX = Ehail ID"]
+
+
+def check_continued_table(raw, cleaned):
+    first, second = tables(cleaned, clean.USER_GUIDE)
+    header = ["High Volume License Number", "License Number", "Base Name",
+              "App Company Affiliation"]
+    assert first["header"] == header == second["header"], second["header"]
+    assert (first["pages"], first["continued"], len(first["rows"])) \
+        == ([4], False, 23)
+    assert (second["pages"], second["continued"], len(second["rows"])) \
+        == ([5], True, 15)
+    assert second["rows"][0] == ["HV0003", "B02765", "GRUN LLC", "Uber"]
+    bases = [row[1] for row in first["rows"] + second["rows"]]
+    assert len(set(bases)) == 38, f"{len(set(bases))} different bases"
 
 
 def check_title_and_numbers_kept(raw, cleaned):
@@ -265,7 +305,7 @@ def check_failure_writes_nothing(raw, cleaned):
 CHECKS = [check_dates, check_removals, check_nothing_lost_or_repeated,
           check_headings, check_web_addresses, check_paragraphs,
           check_paragraphs_not_split, check_page_joins, check_footnote,
-          check_tables_unchanged,
+          check_dictionary_cells, check_continued_table,
           check_title_and_numbers_kept,
           check_input_unchanged, check_wrong_input_is_rejected,
           check_failure_writes_nothing]

@@ -31,6 +31,6 @@ If an evaluation question depends on any of these, this decision needs to be rev
 - Some URLs wrap after a hyphen that is part of the address (User Guide pages 5 and 6). The hyphen must be kept when joining.
 - Sentences continue across pages (User Guide pages 1 to 2 and 3 to 4), with page numbers and a footnote in between.
 - Page headers and page numbers are still in the text.
-- The HVFHS table on page 5 has no header row of its own.
+- The HVFHS table on page 5 has no header row of its own. Cleaning copies the header but keeps one table per page so that citations stay exact. Chunking or retrieval must make sure that a question about the whole list gets both parts.
 - Cells keep their internal line breaks, including the `High Volume` / `License Number` header cell.
 - The source spells the lookup table address `taxi+_zone_lookup.csv`. It is kept as printed.

@@ -2,7 +2,8 @@
 
 Page headers and page numbers are removed, wrapped lines are joined, the
 footnote is moved out of the running text, and sentences split by a page
-break are joined.
+break are joined. Wrapped table cells are joined, and a table continued on
+the next page gets the header row repeated.
 
 Run with: python clean.py (after python extract.py)
 
@@ -57,6 +58,11 @@ FOOTNOTE_START = "1 A single company"
 SENTENCE_ENDS = (".", "!", "?", ":")
 # How many paragraphs continue onto the next page in each document.
 EXPECTED_JOINS = {DICTIONARY: 0, USER_GUIDE: 2, PARQUET: 0}
+
+# A cell line such as "1 = Credit card" or "CC = Call center" stays on its own.
+CODE_LINE = re.compile(r"\S+ = ")
+# How many tables continue from the page before in each document.
+EXPECTED_CONTINUATIONS = {DICTIONARY: 0, USER_GUIDE: 1, PARQUET: 0}
 
 
 def iso_date(text):
@@ -166,14 +172,46 @@ def paragraphs(block):
     return result
 
 
+def join_cell(cell):
+    """Join the wrapped lines of a table cell, one line for each code."""
+    text, *others = cell.split("\n")
+    for line in others:
+        if CODE_LINE.match(line):
+            text += "\n" + line
+        else:
+            text = join_lines([text, line])
+    return text
+
+
+def table_block(page, rows, previous):
+    """Return one table with its header row separated from the data rows.
+
+    previous is the block before it. A table that directly follows a table on
+    the page before, with as many columns, continues it: all of its rows are
+    data and the header is copied.
+    """
+    rows = [[join_cell(cell) for cell in row] for row in rows]
+    continued = (previous is not None
+                 and previous["type"] == "table"
+                 and previous["pages"][-1] + 1 == page
+                 and len(previous["header"]) == len(rows[0]))
+    if continued:
+        header = list(previous["header"])
+    else:
+        header, *rows = rows
+    return {"type": "table", "pages": [page], "continued": continued,
+            "header": header, "rows": rows}
+
+
 def document_blocks(pages):
     """Return the blocks of all pages in one list, each with its page."""
     blocks = []
     for page in pages:
         for block in page["blocks"]:
             if block["type"] == "table":
-                blocks.append({"type": "table", "pages": [page["page"]],
-                               "rows": block["rows"]})
+                previous = blocks[-1] if blocks else None
+                blocks.append(
+                    table_block(page["page"], block["rows"], previous))
             else:
                 blocks += [{"type": item["type"], "pages": [page["page"]],
                             "text": item["text"]}
@@ -276,6 +314,11 @@ def clean_document(document):
     if joins != EXPECTED_JOINS[name]:
         raise ValueError(f"{name}: joined {joins} paragraphs across pages, "
                          f"expected {EXPECTED_JOINS[name]}")
+
+    continuations = sum(block.get("continued", False) for block in blocks)
+    if continuations != EXPECTED_CONTINUATIONS[name]:
+        raise ValueError(f"{name}: {continuations} continued tables, "
+                         f"expected {EXPECTED_CONTINUATIONS[name]}")
 
     return {
         "source_file": name,
