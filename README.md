@@ -7,7 +7,7 @@ A RAG project built on NYC yellow taxi trip data. The current plan:
 1. Understand the data.
 2. Write a data dictionary.
 3. Build a query tool in Python that an LLM can later call. (First tool done: single-trip lookup.)
-4. Answer questions about the TLC documents with cited sources. (Done so far: PDF text extraction and cleaning.)
+4. Answer questions about the TLC documents with cited sources. (Done so far: PDF text extraction, cleaning and chunking.)
 
 ## Data Scope
 
@@ -101,6 +101,18 @@ It writes one JSON file per document to `data/processed/cleaned/`, which is not 
 
 The rules and what they leave out are described in the [extraction and cleaning review](docs/extraction_review.md#cleaning).
 
+## Chunking
+
+`chunk.py` cuts the cleaned documents into chunks for retrieval:
+
+```bash
+python chunk.py
+```
+
+It writes one JSON file per document to `data/processed/chunks/`, which is not committed: 38 chunks in total. The data dictionary gives one chunk for each field, the other two documents one for each section, and the User Guide's table of company bases one for each of its two pages. Every chunk keeps its source file, page numbers and document date, so an answer can cite them. If a document cannot be chunked, no file is written and any earlier output stays as it was. If writing itself fails, the output is incomplete and the script says not to use it.
+
+The rules and limitations are described in the [extraction and cleaning review](docs/extraction_review.md#chunking).
+
 ## Known Limitations
 
 - Only January 2024 is available.
@@ -118,6 +130,7 @@ With the data files and the three documents in `data/raw/`, run:
 python test_trip_lookup.py
 python test_extraction.py
 python test_cleaning.py
+python test_chunking.py
 ```
 
-The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction and cleaning apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`.
+The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning and chunking apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`.

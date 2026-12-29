@@ -1,4 +1,4 @@
-# PDF Extraction and Cleaning Review
+# PDF Extraction, Cleaning and Chunking Review
 
 ## Extraction
 
@@ -61,8 +61,27 @@ The removed text is listed under `excluded` in each output file, and the rewritt
 - "See below" and "see left" refer to images that are not in the text.
 - The User Guide footnote says the list of app company bases is on page 5. The table starts on page 4. The text is kept as printed; citations use the table's own page numbers.
 
-## Notes for Chunking and Retrieval
+## Chunking
 
-- A question about the whole HVFHS base list needs both parts of the table (User Guide pages 4 and 5).
-- The `o` sub-item should stay with the 2016 timeline item.
-- Where the green taxis may pick up is now only in the 2013 timeline item.
+`chunk.py` reads only the cleaning output. `test_chunking.py` checks that every heading, paragraph and table row is in a chunk once and in its original order, apart from the added title and header lines.
+
+### Rules
+
+| Topic | Rule |
+|---|---|
+| Data dictionary | One chunk for each field, with its whole description and codes, and one for the text above the table. |
+| Other documents | One chunk for each section. A heading with no text of its own (`Taxi Data`) stays with the next one, and the User Guide's title and date stay with the first section. |
+| Added lines | Every chunk begins with the document title. A table chunk also has the section heading and the header row. |
+| Tables | One chunk for each page of the HVFHS base list. Both have the same `group_id`. |
+| Pages | The pages the chunk's own text comes from. Added lines are not counted: the document title is on page 1, and the section heading and header row of the page 5 table chunk are on page 4. Paragraphs are never split. |
+| Length | No limit is applied here and nothing is cut off. |
+
+Each chunk has `chunk_id`, `chunk_type` (`field`, `section` or `table`), `text`, `pages`, `section`, `field_name` (dictionary fields only), `group_id` (tables only), `source_file` and `document_date`. There is no source URL: citations use the file name, pages and date. The README lists the source of each file; no link was recorded for the User Guide and the Parquet note.
+
+### Limitations
+
+- Token lengths have not been measured. They must be checked against the embedding model's limit before embedding, without silent truncation.
+- A question about the whole HVFHS base list needs both table chunks. `group_id` records this, but fetching the other chunk is not implemented yet.
+- The `fare_amount` description links to information on "the following columns". The link is only in that field's chunk.
+- The timeline sub-item keeps its printed `o` marker.
+- Where the green taxis may pick up is only in the 2013 timeline item.
