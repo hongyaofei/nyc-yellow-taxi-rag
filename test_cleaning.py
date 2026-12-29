@@ -362,10 +362,9 @@ CHECKS = [check_dates, check_removals, check_nothing_lost_or_repeated,
           check_failure_writes_nothing]
 
 
-def main():
-    # Extract afresh, so the tests never read output from an older extract.py.
-    raw = {name: extract.extract_document(extract.RAW_DIR / name)
-           for name in extract.SOURCE_FILES}
+def run_checks():
+    """Run every check and return the number that failed."""
+    raw = {name: clean.load_extracted(name) for name in extract.SOURCE_FILES}
     cleaned = {name: clean.clean_document(raw[name]) for name in raw}
 
     failures = 0
@@ -375,6 +374,21 @@ def main():
         except Exception as error:
             failures += 1
             print(f"FAIL [{check.__name__}]\n  {error!r}")
+    return failures
+
+
+def main():
+    # Extract into a temporary folder, so the tests neither need an earlier
+    # run of extract.py nor read output from an older version of it.
+    original = extract.OUTPUT_DIR
+    with tempfile.TemporaryDirectory() as temp:
+        extract.OUTPUT_DIR = Path(temp)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                assert extract.main() == 0, "extraction failed"
+            failures = run_checks()
+        finally:
+            extract.OUTPUT_DIR = original
 
     print(f"{len(CHECKS) - failures} of {len(CHECKS)} checks passed.")
     raise SystemExit(1 if failures else 0)

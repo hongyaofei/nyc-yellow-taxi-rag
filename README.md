@@ -22,6 +22,8 @@ All files come from the NYC Taxi and Limousine Commission (TLC). They are not co
 | `yellow_tripdata_2024-01.parquet` | Trip records, January 2024 | [Direct download](https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet) |
 | `taxi_zone_lookup.csv` | Location ID to borough and zone | [Direct download](https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv) |
 | `data_dictionary_trip_records_yellow.pdf` | Official data dictionary, dated November 5, 2026 | [TLC Trip Record Data page](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) |
+| `TLC_Trip_Record_User_Guide.pdf` | TLC Trip Records User Guide, dated September 23, 2019 | TLC (link not recorded) |
+| `TLC_Working_With_PARQUET.pdf` | Note on opening Parquet files, undated | TLC (link not recorded) |
 
 ## Setup
 
@@ -118,4 +120,4 @@ python test_extraction.py
 python test_cleaning.py
 ```
 
-The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction and cleaning apply to the exact document versions whose SHA-256 is recorded in `test_extraction.py`.
+The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction and cleaning apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`.

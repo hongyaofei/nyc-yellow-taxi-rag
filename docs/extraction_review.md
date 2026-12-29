@@ -4,7 +4,7 @@
 
 All 9 pages of the three source PDFs were compared visually with the output of `extract.py` (pdfplumber 0.11.11, AI-assisted). No missing text or misplaced table cells were found. The owner also checked three places against the PDFs and found them consistent: three data dictionary fields, the HVFHS table where it continues from User Guide page 4 to page 5, and the reading order beside the map on page 3.
 
-The exact file versions are pinned by SHA-256 in `test_extraction.py`.
+The exact file versions are pinned by SHA-256 in `clean.py` and `test_extraction.py`.
 
 ### Content That Exists Only in Images
 
@@ -59,6 +59,7 @@ The removed text is listed under `excluded` in each output file, and the rewritt
 - Text is kept as printed, including `FHS` and `trips records` in the shared trips note.
 - The timeline sub-item marked `o` is a separate block; nothing records that it belongs to the 2016 item.
 - "See below" and "see left" refer to images that are not in the text.
+- The User Guide footnote says the list of app company bases is on page 5. The table starts on page 4. The text is kept as printed; citations use the table's own page numbers.
 
 ## Notes for Chunking and Retrieval
 
