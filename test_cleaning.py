@@ -29,6 +29,20 @@ REMOVALS = {
     clean.PARQUET: [],
 }
 
+HEADINGS = {
+    clean.DICTIONARY: [],
+    clean.USER_GUIDE: [
+        "TLC Trip Records User Guide", "The TLC & Data", "Data timeline",
+        "Downloading the data", "TLC WEBSITE", "NYC OPEN DATA", "Taxi Data",
+        "YELLOW", "GREEN", "FHV Data",
+        "Dispatching_base_num—MATCHING TO FHV BASES",
+        "A NOTE ON SHARED TRIPS",
+        "PULocationid & DOLocationID—matching zone numbers to the map",
+        "ANY OTHER QUESTIONS? WANT MORE TLC INFO?",
+    ],
+    clean.PARQUET: ["Working With Parquet Format", "Python:", "R:"],
+}
+
 
 def page_strings(page):
     """Return every line and table cell of one page."""
@@ -36,8 +50,10 @@ def page_strings(page):
     for block in page["blocks"]:
         if block["type"] == "table":
             strings += [cell for row in block["rows"] for cell in row]
-        else:
+        elif "lines" in block:  # extraction output
             strings += block["lines"]
+        else:  # cleaned output
+            strings.append(block["text"])
     return strings
 
 
@@ -72,18 +88,83 @@ def check_nothing_lost_or_repeated(raw, cleaned):
                 f"extra {dict(split - whole)}")
 
 
-def check_layout_stays_aligned(raw, cleaned):
+def texts(cleaned, name, kind=None):
+    """Return the text of every heading and paragraph, or of one kind."""
+    return [block["text"]
+            for page in cleaned[name]["pages"]
+            for block in page["blocks"]
+            if block["type"] != "table" and kind in (None, block["type"])]
+
+
+def check_headings(raw, cleaned):
+    for name, expected in HEADINGS.items():
+        actual = texts(cleaned, name, "heading")
+        assert actual == expected, f"{name}: {actual}"
+
+
+def check_web_addresses(raw, cleaned):
+    text = " ".join(texts(cleaned, clean.USER_GUIDE))
+    for expected in [
+            "https://www1.nyc.gov/site/tlc/about/tlc-trip-record-data.page,",
+            "https://s3.amazonaws.com/nyc-tlc/misc/taxi_zones.zip",
+            "https://s3.amazonaws.com/nyc-tlc/misc/taxi+_zone_lookup.csv"]:
+        assert expected in text, f"missing: {expected}"
+
+
+def check_paragraphs(raw, cleaned):
+    """Check whole blocks, so both ends of each paragraph are tested."""
+    guide = texts(cleaned, clean.USER_GUIDE)
+    for expected in [
+            "Last Updated September 23, 2019",
+            "In each trip record dataset, one row represents a single trip "
+            "made by a TLC-licensed vehicle.",
+            "- 2009: TLC begins to receive taxi trip data from taxi "
+            "technology providers (now called technology service providers, "
+            "or TSPs)",
+            "- 2016: TLC begins publishing FHV trip data from all bases, "
+            "including app bases",
+            "o Initial fields are dispatching base, pickup date/time, pickup "
+            "location",
+            "1 A single company may have multiple bases that they dispatch "
+            "trips through. See a complete list of app company bases on "
+            "page 5."]:
+        assert expected in guide, f"not a block: {expected}"
+
+    parquet = texts(cleaned, clean.PARQUET)
+    for expected in ["import pyarrow.parquet as pq",
+                     "trips = pq.read_table('trips.parquet')",
+                     "trips = trips.to_pandas()",
+                     "library(arrow)",
+                     "trips <- read_parquet('trips.parquet')"]:
+        assert expected in parquet, f"not a block: {expected}"
+
+
+def check_paragraphs_not_split(raw, cleaned):
+    """These sentences cross lines set in another subset of the same font."""
+    guide = texts(cleaned, clean.USER_GUIDE)
+    for expected in [
+            "allows users to customize the data they’d like to download "
+            "before they download it,",
+            "page, you can opt to View Data, which shows you",
+            "join the base number (field= “dispatching_base_num”) to the "
+            "license number",
+            "for each of the HVFHS companies’ bases.",
+            "However, Lyft (hvfhs_license_num=’HV0005’) also flags rides for "
+            "which a shared ride was requested but another passenger"]:
+        assert any(expected in text for text in guide), f"split: {expected}"
+
+
+def check_tables_unchanged(raw, cleaned):
     for name in extract.SOURCE_FILES:
-        for before, after in zip(raw[name]["pages"], cleaned[name]["pages"],
-                                 strict=True):
-            for block in after["blocks"]:
-                if block["type"] == "text":
-                    assert len(block["lines"]) == len(block["layout"]), \
-                        f"{name} p{after['page']}: counts differ"
+        before, after = [
+            [block for page in docs[name]["pages"]
+             for block in page["blocks"] if block["type"] == "table"]
+            for docs in (raw, cleaned)]
+        assert before == after, name
 
 
 def check_title_and_numbers_kept(raw, cleaned):
-    first = cleaned[clean.DICTIONARY]["pages"][0]["blocks"][0]["lines"][0]
+    first = cleaned[clean.DICTIONARY]["pages"][0]["blocks"][0]["text"]
     assert first == "Data Dictionary – Yellow Taxi Trip Records", first
     assert cleaned[clean.DICTIONARY]["pages"][1]["blocks"] == []
 
@@ -134,7 +215,9 @@ def check_failure_writes_nothing(raw, cleaned):
 
 
 CHECKS = [check_dates, check_removals, check_nothing_lost_or_repeated,
-          check_layout_stays_aligned, check_title_and_numbers_kept,
+          check_headings, check_web_addresses, check_paragraphs,
+          check_paragraphs_not_split, check_tables_unchanged,
+          check_title_and_numbers_kept,
           check_input_unchanged, check_wrong_input_is_rejected,
           check_failure_writes_nothing]
 

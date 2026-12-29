@@ -1,4 +1,6 @@
-"""Clean the extracted JSON: remove page furniture and record document dates.
+"""Clean the extracted JSON into paragraphs with document dates.
+
+Page headers and page numbers are removed, and wrapped lines are joined.
 
 Run with: python clean.py (after python extract.py)
 
@@ -38,6 +40,13 @@ DICTIONARY_HEADER = re.compile(
     r"(Data Dictionary – Yellow Taxi Trip Records) "
     r"(\w+ \d{2}, \d{4}) Page \d+ of \d+")
 LAST_UPDATED = re.compile(r"Last Updated (\w+ \d{1,2}, \d{4})")
+
+# A gap of at least this many points starts a new paragraph. In the source
+# files the gaps inside a paragraph are at most 4.4, between paragraphs at
+# least 10.8.
+PARAGRAPH_GAP = 8
+# Markers of the items in the User Guide timeline.
+LIST_MARKERS = ("- ", "o ")
 
 
 def iso_date(text):
@@ -93,6 +102,60 @@ def guide_date(pages):
     return iso_date(dates[0])
 
 
+def style(layout):
+    """Return the size and font name of a line.
+
+    A PDF can embed one font as several subsets, each with its own prefix
+    ("BCDEEE+CenturyGothic"), so the prefix is dropped.
+    """
+    return layout["size"], layout["font"].split("+")[-1]
+
+
+def starts_paragraph(line, layout, previous):
+    """Say whether a line begins a new paragraph.
+
+    previous is the layout of the line above, or None for a block's first line.
+    """
+    return (previous is None
+            or layout["gap"] >= PARAGRAPH_GAP
+            or style(layout) != style(previous)
+            or line.startswith(LIST_MARKERS))
+
+
+def join_lines(lines):
+    """Join wrapped lines into one string.
+
+    A hyphen at the end of a line belongs to the text (in these files it is
+    always part of a web address), so it is kept and no space is added.
+    """
+    text = lines[0]
+    for line in lines[1:]:
+        text += line if text.endswith("-") else " " + line
+    return text
+
+
+def paragraphs(block):
+    """Turn one text block into heading and paragraph blocks.
+
+    A heading is a single line set in a bold or italic font.
+    """
+    groups = []
+    previous = None
+    for line, layout in zip(block["lines"], block["layout"], strict=True):
+        if starts_paragraph(line, layout, previous):
+            groups.append({"lines": [], "font": layout["font"]})
+        groups[-1]["lines"].append(line)
+        previous = layout
+
+    result = []
+    for group in groups:
+        styled = "Bold" in group["font"] or "Italic" in group["font"]
+        kind = ("heading" if styled and len(group["lines"]) == 1
+                else "paragraph")
+        result.append({"type": kind, "text": join_lines(group["lines"])})
+    return result
+
+
 def clean_document(document):
     """Return a cleaned copy of one extracted document."""
     name = document["source_file"]
@@ -121,10 +184,16 @@ def clean_document(document):
         raise ValueError(f"{name}: removed {len(excluded)} lines, "
                          f"expected {EXPECTED_REMOVALS[name]}")
 
-    # A block that only held a header or page number is now empty.
+    # Tables stay as they are. A text block emptied by the removals above
+    # yields no paragraphs and so disappears.
     for page in pages:
-        page["blocks"] = [block for block in page["blocks"]
-                          if block["type"] == "table" or block["lines"]]
+        blocks = []
+        for block in page["blocks"]:
+            if block["type"] == "table":
+                blocks.append(block)
+            else:
+                blocks += paragraphs(block)
+        page["blocks"] = blocks
 
     return {
         "source_file": name,
