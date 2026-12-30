@@ -206,8 +206,8 @@ def check_other_stop_reasons_give_no_reply():
 def retrieval(status="ok", message=None):
     """Make retrieval return RESULTS, or fail with the given status."""
     original = retrieve.get_passages
-    retrieve.get_passages = lambda query, index=None: {
-        "request_id": "abc123", "status": status, "message": message,
+    retrieve.get_passages = lambda query, index=None, request_id=None: {
+        "request_id": request_id or "abc123", "status": status, "message": message,
         "results": RESULTS if status == "ok" else []}
     try:
         yield

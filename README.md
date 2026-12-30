@@ -8,6 +8,7 @@ A RAG project built on NYC yellow taxi trip data. The current plan:
 2. Write a data dictionary.
 3. Build a query tool in Python that an LLM can later call. (First tool done: single-trip lookup.)
 4. Answer questions about the TLC documents with cited sources. (Done: PDF text extraction, cleaning, chunking, embedding into a SQLite knowledge base, retrieval, answers from Claude that cite the passages used, and an [evaluation on ten questions](docs/evaluation.md).)
+5. Let one question reach the right tool. (Done: an [agent](#agent) that looks up a trip or answers from the documents.)
 
 ## Data Scope
 
@@ -39,7 +40,7 @@ Trip lookup queries the files in `data/raw/` directly with DuckDB. No database s
 
 ## Trip Lookup
 
-`get_trip` in `trip_lookup.py` returns the details of one trip record. It is the first tool intended for an LLM to call.
+`get_trip` in `trip_lookup.py` returns the details of one trip record. The [agent](#agent) calls it as a tool.
 
 ```python
 from trip_lookup import get_trip
@@ -226,12 +227,57 @@ Each request is logged with its ID, status, model, cited chunk IDs and tokens, b
 
 The rules, comparison results and limitations are described in the [document processing review](docs/extraction_review.md#generation).
 
+## Agent
+
+`ask` in `agent.py` takes one question, lets Claude (`claude-opus-5-6`) pick a tool and runs it. It needs an Anthropic API key, and document questions also need the knowledge base. Each question costs money: usually two model calls.
+
+```python
+import logging
+
+import anthropic
+
+import agent
+import retrieve
+
+logging.basicConfig(level=logging.INFO)  # shows the trace
+index = retrieve.load_index()
+client = anthropic.Anthropic()
+agent.ask("Show me the fifth trip in January 2024.", client, index)
+```
+
+| Tool | Used for | What happens |
+|---|---|---|
+| `get_trip_by_id` | A trip ID, such as `2024-01:4` | `get_trip` gets the ID as written, and the model words the result. |
+| `get_trip_by_position` | "The fifth trip in January 2024" | Python turns position 5 into row 4, then the same. |
+| `search_documents` | Questions about the TLC data and documents | `answer_question` gets the question as typed. Its answer and citations are returned unchanged. |
+| `cannot_answer` | No trip named, several requests, anything else | Python returns a fixed reply. |
+
+A position counts from 1 and the row in a trip ID counts from 0, so "the fifth trip" is `2024-01:4`, while `2024-01:5` is the sixth record. A position needs a month and year; without them the reply asks for them. Each question stands on its own, so the whole question has to be sent again.
+
+Text that the model writes without a tool result is never shown. At most one tool runs for each question, and if the model asks for several at once, none runs.
+
+The result has `request_id`, `status`, `message`, `route` (the tool), `answer`, `citations`, `trip` (the record from `get_trip`, to check the wording against) and `usage` (the tokens of all model calls).
+
+| `status` | Meaning |
+|---|---|
+| `answered` | From a trip record, or from the documents with `citations`. |
+| `insufficient_evidence` | The documents do not answer the question. |
+| `trip_error` | The lookup gave an error, such as a row out of range or a missing month. `answer` explains it. |
+| `missing_trip_reference`, `multiple_requests`, `out_of_scope` | A fixed reply. |
+| `routing_failed` | The model called no tool. A fixed reply. |
+| `model_refused`, `invalid_response`, `model_unavailable`, `failed` | No answer; `message` says why. |
+
+`invalid_query` and the retrieval statuses of [Answering](#answering) can appear too. Problems are reported as a status, not raised.
+
+The log traces each question under one request ID: the routing reply, the tool and its arguments, retrieval and generation for a document question, and the final status. Questions, answers and record values are not logged, and an argument that is not a well-formed ID or month is replaced by `<invalid>`.
+
 ## Known Limitations
 
 - Only January 2024 is available.
 - Retrieval returns passages for any question, related or not. The model judges whether they answer it, and it can be wrong. A citation shows which passage was used, not that the passage supports the statement.
 - Retrieval can miss one side of a conflict between documents, so an answer can repeat an outdated statement.
-- A trip can be looked up only by ID. There is no search by time, location or amount yet.
+- A trip can be looked up only by ID or by its position in the file. There is no search by time, location or amount yet, and no totals or averages.
+- The agent's choice of tool and its wording of a trip come from the model and can be wrong. The tests replace the model, so they do not measure either.
 - IDs are computed at query time, so replacing a data file can make an old ID point to a different record without any error.
 - If a data file is missing, `get_trip` raises an exception instead of returning an `error` result.
 
@@ -251,6 +297,7 @@ python test_retrieval.py
 python test_answer.py
 python test_compare_models.py
 python test_evaluate.py
+python test_agent.py
 ```
 
-The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning, chunking, embedding and retrieval apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`. `test_embedding.py` and `test_retrieval.py` download the model if it is not there yet. `test_compare_models.py` and `test_evaluate.py` read the chunk files, so run `chunk.py` first. `test_answer.py`, `test_compare_models.py` and `test_evaluate.py` need no API key and send nothing.
+The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning, chunking, embedding and retrieval apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`. `test_embedding.py` and `test_retrieval.py` download the model if it is not there yet. `test_compare_models.py` and `test_evaluate.py` read the chunk files, so run `chunk.py` first. `test_answer.py`, `test_compare_models.py`, `test_evaluate.py` and `test_agent.py` need no API key and send nothing. `test_agent.py` reads the January 2024 files.

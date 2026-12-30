@@ -243,14 +243,15 @@ def log_request(request_id, status, results, reason):
     logger.info("request_id=%s status=%s hits=%s", request_id, status, hits)
 
 
-def get_passages(query, index=None):
+def get_passages(query, index=None, request_id=None):
     """Return the candidate passages for a query, or why there are none.
 
     The result has request_id, status, message and results. status is "ok",
     "invalid_query", "query_too_long", "index_missing", "index_mismatch" or
-    "failed". Pass a loaded index to avoid loading the model for every query.
+    "failed". Pass a loaded index to avoid loading the model for every query,
+    and a request_id to log under an ID that the caller already has.
     """
-    request_id = uuid.uuid4().hex[:12]
+    request_id = request_id or uuid.uuid4().hex[:12]
     status, message, reason, results = "ok", None, None, []
     try:
         if index is None:

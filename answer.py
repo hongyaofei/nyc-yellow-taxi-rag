@@ -214,7 +214,8 @@ def log_request(result, model, reason):
                cited, result["usage"], reason)
 
 
-def answer_question(question, index, client, model=MODEL):
+def answer_question(question, index, client, model=MODEL,
+                    request_id=None):
     """Answer a question from the knowledge base.
 
     The result has request_id, status, message, answer, citations and usage.
@@ -222,20 +223,21 @@ def answer_question(question, index, client, model=MODEL):
     "invalid_response", "model_unavailable" (no key, or an error of the API),
     "failed" (anything else) or the status of a failed retrieval, in which case
     the model is not called. answer is None unless the reply passed its check.
-    usage is None if no reply came back from the model.
+    usage is None if no reply came back from the model. request_id is made by
+    retrieval unless the caller gives one.
     """
-    result, reason = run_steps(question, index, client, model)
+    result, reason = run_steps(question, index, client, model, request_id)
     log_request(result, model, reason)
     return result
 
 
-def run_steps(question, index, client, model):
+def run_steps(question, index, client, model, request_id):
     """Return the result of answer_question and what to log as its reason.
 
     A failed retrieval has no reason here: retrieval logs its own under the same
     request ID, and its message could quote the question.
     """
-    found = retrieve.get_passages(question, index)
+    found = retrieve.get_passages(question, index, request_id)
     result: dict = {"request_id": found["request_id"],
                     "status": found["status"], "message": found["message"],
                     "answer": None, "citations": [], "usage": None}
