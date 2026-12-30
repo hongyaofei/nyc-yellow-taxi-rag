@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 from fastembed import TextEmbedding
+from fastembed.text.onnx_embedding import OnnxTextEmbedding
 
 import chunk
 import extract
@@ -78,32 +79,60 @@ def file_sha256(path):
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
+def onnx_model(model):
+    """Return the FastEmbed object that holds the model files and tokenizer.
+
+    FastEmbed has no public way to reach them. The version is pinned in
+    requirements.txt.
+    """
+    inner = model.model
+    if not isinstance(inner, OnnxTextEmbedding):
+        raise TypeError(f"unexpected model class: {type(inner).__name__}")
+    return inner
+
+
+def tokenizer_of(model):
+    """Return the tokenizer that the model embeds with."""
+    tokenizer = onnx_model(model).tokenizer
+    if tokenizer is None:
+        raise ValueError("the model has no tokenizer")
+    return tokenizer
+
+
 def load_model():
     """Load the model and stop if its files are not the expected ones."""
     model = TextEmbedding(MODEL_NAME, cache_dir=str(MODEL_DIR))
-    # FastEmbed has no public way to reach the files or the tokenizer. The
-    # version is pinned in requirements.txt.
-    model_dir = Path(model.model._model_dir)
+    model_dir = Path(onnx_model(model)._model_dir)
     for name, expected in MODEL_SHA256.items():
         actual = file_sha256(model_dir / name)
         if actual != expected:
             raise ValueError(f"{name} has SHA-256 {actual}, not {expected}")
 
-    limit = model.model.tokenizer.truncation["max_length"]
-    if limit != MAX_TOKENS:
-        raise ValueError(f"the model reads {limit} tokens, not {MAX_TOKENS}")
+    truncation = tokenizer_of(model).truncation
+    if truncation is None or truncation["max_length"] != MAX_TOKENS:
+        raise ValueError(f"the model does not cut off at {MAX_TOKENS} tokens: "
+                         f"{truncation}")
     return model
 
 
 def load_chunks():
-    """Read the chunks of every source file, in order."""
+    """Read the chunks of every source file, in order.
+
+    Also return one SHA-256 for the content of all chunk files. Each file is
+    read once, so the hash is of exactly the content that was parsed.
+    """
     chunks = []
+    digest = hashlib.sha256()
     for name in extract.SOURCE_FILES:
         path = chunk.OUTPUT_DIR / f"{Path(name).stem}.json"
-        document = json.loads(path.read_text(encoding="utf-8"))
+        content = path.read_bytes()
+        digest.update(hashlib.sha256(content).digest())
+        document = json.loads(content.decode("utf-8"))
+        if not document["chunks"]:
+            raise ValueError(f"no chunks in {path.name}")
         chunks.extend(document["chunks"])
     chunk.check_chunks(chunks)
-    return chunks
+    return chunks, digest.hexdigest()
 
 
 def count_tokens(model, texts):
@@ -112,14 +141,15 @@ def count_tokens(model, texts):
     This uses the model's own tokenizer with truncation switched off, and
     restores the setting afterwards.
     """
-    tokenizer = model.model.tokenizer
+    tokenizer = tokenizer_of(model)
     truncation = tokenizer.truncation
     tokenizer.no_truncation()
     try:
         # One text at a time, so that no padding is added.
         return [len(tokenizer.encode(text).ids) for text in texts]
     finally:
-        tokenizer.enable_truncation(**truncation)
+        if truncation is not None:
+            tokenizer.enable_truncation(**truncation)
 
 
 def check_lengths(chunks, counts):
@@ -151,21 +181,12 @@ def embed_texts(model, texts):
     return vectors
 
 
-def corpus_sha256():
-    """Return one SHA-256 for the content of all chunk files."""
-    digest = hashlib.sha256()
-    for name in extract.SOURCE_FILES:
-        path = chunk.OUTPUT_DIR / f"{Path(name).stem}.json"
-        digest.update(bytes.fromhex(file_sha256(path)))
-    return digest.hexdigest()
-
-
-def index_metadata(model, chunk_count):
+def index_metadata(model, chunk_count, corpus_sha256):
     """Return what identifies the model, the settings and the chunks."""
     return {
         "model_name": MODEL_NAME,
         # The download directory is named after the repository revision.
-        "model_revision": Path(model.model._model_dir).name,
+        "model_revision": Path(onnx_model(model)._model_dir).name,
         **{f"sha256:{name}": value for name, value in MODEL_SHA256.items()},
         "fastembed_version": metadata.version("fastembed"),
         "dimensions": str(DIMENSIONS),
@@ -173,7 +194,7 @@ def index_metadata(model, chunk_count):
         "normalized": "true",
         "max_tokens": str(MAX_TOKENS),
         "chunk_count": str(chunk_count),
-        "corpus_sha256": corpus_sha256(),
+        "corpus_sha256": corpus_sha256,
     }
 
 
@@ -216,12 +237,20 @@ def build_database(path, rows, meta):
 def main():
     """Build the knowledge base and report what went into it."""
     try:
-        chunks = load_chunks()
+        chunks, corpus_sha256 = load_chunks()
         model = load_model()
         counts = count_tokens(model, [item["text"] for item in chunks])
         check_lengths(chunks, counts)
         vectors = embed_texts(model, [item["text"] for item in chunks])
-        meta = index_metadata(model, len(chunks))
+        meta = index_metadata(model, len(chunks), corpus_sha256)
+        # Made before the database is replaced, so that nothing that can fail
+        # comes after it.
+        summary = []
+        for name in extract.SOURCE_FILES:
+            own = [count for item, count in zip(chunks, counts, strict=True)
+                   if item["source_file"] == name]
+            summary.append(f"{name}: {len(own)} chunks, "
+                           f"longest {max(own)} tokens")
         build_database(DATABASE_PATH, chunk_rows(chunks, counts, vectors),
                        meta)
     except Exception as error:  # download and input errors are of many types
@@ -230,10 +259,7 @@ def main():
               file=sys.stderr)
         return 1
 
-    for name in extract.SOURCE_FILES:
-        own = [count for item, count in zip(chunks, counts, strict=True)
-               if item["source_file"] == name]
-        print(f"{name}: {len(own)} chunks, longest {max(own)} tokens")
+    print("\n".join(summary))
     print(f"Embedded {len(vectors)} of {len(chunks)} chunks "
           f"({DIMENSIONS} dimensions) with {MODEL_NAME}.")
     print(f"Knowledge base written to {DATABASE_PATH}")

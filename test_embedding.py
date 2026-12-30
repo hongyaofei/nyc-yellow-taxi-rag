@@ -67,6 +67,19 @@ def vector_of(row):
     return np.frombuffer(row["embedding"], "<f4")
 
 
+@contextlib.contextmanager
+def edited_chunks(edit):
+    """Point embed.py at a copy of the chunk files, changed by edit."""
+    with tempfile.TemporaryDirectory() as temp:
+        for path in chunk.OUTPUT_DIR.iterdir():
+            document = json.loads(path.read_text(encoding="utf-8"))
+            edit(document)
+            Path(temp, path.name).write_text(json.dumps(document),
+                                             encoding="utf-8")
+        with replaced(chunk, "OUTPUT_DIR", Path(temp)):
+            yield
+
+
 def expect_error(action, message):
     try:
         action()
@@ -79,6 +92,8 @@ def expect_error(action, message):
 def check_records_match_chunks(model, chunks):
     rows, _ = read_database()
     assert len(chunks) == CHUNK_COUNT, len(chunks)
+    names = [row["source_file"] for row in rows.values()]
+    assert [names.count(name) for name in extract.SOURCE_FILES] == [22, 13, 3]
     assert list(rows) == [item["chunk_id"] for item in chunks]
     for item in chunks:
         row = rows[item["chunk_id"]]
@@ -98,30 +113,49 @@ def check_known_sources(model, chunks):
 
 
 def check_token_counts(model, chunks):
-    """The model receives every token of every chunk, special ones included."""
+    """The model receives every token of every chunk, special ones included.
+
+    The token IDs are taken from the input of the ONNX session while the
+    chunks are embedded.
+    """
     rows, _ = read_database()
-    tokenizer = model.model.tokenizer
-    for item in chunks:
-        text = item["text"]
-        received = model.model.tokenize([text])[0]
+    tokenizer = embed.tokenizer_of(model)
+    inner = embed.onnx_model(model)
+    session = inner.model
+    assert session is not None
+    received = []
+
+    class RecordingSession:
+        def run(self, output_names, inputs, *args):
+            received.extend(inputs["input_ids"].tolist())
+            return session.run(output_names, inputs, *args)
+
+        def __getattr__(self, name):
+            return getattr(session, name)
+
+    with replaced(inner, "model", RecordingSession()):
+        embed.embed_texts(model, [item["text"] for item in chunks])
+    assert len(received) == CHUNK_COUNT, len(received)
+
+    ends = [tokenizer.token_to_id("[CLS]"), tokenizer.token_to_id("[SEP]")]
+    for item, ids in zip(chunks, received, strict=True):
         count = rows[item["chunk_id"]]["token_count"]
-        assert len(received.ids) == count, item["chunk_id"]
-        assert not received.overflowing, item["chunk_id"]
-        assert received.tokens[0] == "[CLS]", received.tokens[0]
-        assert received.tokens[-1] == "[SEP]", received.tokens[-1]
-        plain = tokenizer.encode(text, add_special_tokens=False)
-        assert count == len(plain.ids) + 2, item["chunk_id"]
+        assert len(ids) == count, item["chunk_id"]
+        assert [ids[0], ids[-1]] == ends, item["chunk_id"]
+        plain = tokenizer.encode(item["text"], add_special_tokens=False)
+        assert ids[1:-1] == plain.ids, item["chunk_id"]
 
 
 def check_token_limit(model, chunks):
     """A word is one token here, so 510 words fill the 512 tokens."""
-    setting = model.model.tokenizer.truncation
+    setting = embed.tokenizer_of(model).truncation
     texts = [" ".join(["taxi"] * words) for words in (510, 511, 700)]
     counts = embed.count_tokens(model, texts)
     assert counts == [512, 513, 702], counts
-    assert model.model.tokenizer.truncation == setting, "setting not restored"
+    tokenizer = embed.tokenizer_of(model)
+    assert tokenizer.truncation == setting, "setting not restored"
     # Without the check, the model would cut these off without a warning.
-    assert len(model.model.tokenize([texts[2]])[0].ids) == 512
+    assert len(tokenizer.encode(texts[2]).ids) == 512
 
     embed.check_lengths([{"chunk_id": "fits"}], counts[:1])
     expect_error(lambda: embed.check_lengths([{"chunk_id": "long"}],
@@ -193,7 +227,7 @@ def check_failures_keep_old_database(model, chunks):
                 raise RuntimeError("injected embedding failure")
             return real_embed(texts)
 
-        broken.embed = fail_later
+        setattr(broken, "embed", fail_later)
         return broken
 
     def missing_text(*args):
@@ -207,9 +241,22 @@ def check_failures_keep_old_database(model, chunks):
         return {**real_meta(*args), "chunk_count": CHUNK_COUNT}
 
     def over_long_chunk():
-        items = real_load()
+        items, digest = real_load()
         items[-1] = {**items[-1], "text": "taxi " * 600}
-        return items
+        return items, digest
+
+    def empty_one(document):
+        if document["source_file"] == clean.PARQUET:
+            document["chunks"].clear()
+
+    def empty_all(document):
+        document["chunks"].clear()
+
+    def wrong_source(document):
+        """No chunk names this source file, so the summary cannot be made."""
+        if document["source_file"] == clean.PARQUET:
+            for item in document["chunks"]:
+                item["source_file"] = "other.pdf"
 
     def failing_replace(source, target):
         raise OSError("injected replace failure")
@@ -224,13 +271,36 @@ def check_failures_keep_old_database(model, chunks):
     folder = embed.DATABASE_PATH.parent
     before = embed.DATABASE_PATH.read_bytes()
     files = sorted(folder.iterdir())
-    for target, name, value, message in cases:
-        with replaced(target, name, value):
+    attempts = [(replaced(target, name, value), message)
+                for target, name, value, message in cases]
+    attempts += [(edited_chunks(empty_one), "no chunks in"),
+                 (edited_chunks(empty_all), "no chunks in"),
+                 (edited_chunks(wrong_source), "empty")]
+    for change, message in attempts:
+        with change:
             status, errors = run_main()
         assert status == 1, (message, status)
         assert message in errors and "not updated" in errors, errors
         assert embed.DATABASE_PATH.read_bytes() == before, message
         assert sorted(folder.iterdir()) == files, f"files left: {message}"
+
+
+def check_hash_is_of_the_content_read(model, chunks):
+    """A chunk file rewritten during a build does not change the hash."""
+    real_embed = embed.embed_texts
+    with edited_chunks(lambda document: None):
+        _, expected = embed.load_chunks()
+        path = next(chunk.OUTPUT_DIR.iterdir())
+
+        def rewrite_then_embed(model, texts):
+            path.write_bytes(path.read_bytes() + b"\n")
+            return real_embed(model, texts)
+
+        with replaced(embed, "embed_texts", rewrite_then_embed):
+            assert run_main()[0] == 0
+        assert embed.load_chunks()[1] != expected, "the file did not change"
+    assert read_database()[1]["corpus_sha256"] == expected
+    assert run_main()[0] == 0  # back to the database of the real chunks
 
 
 def check_first_failed_build_leaves_nothing(model, chunks):
@@ -254,14 +324,9 @@ def check_bad_input_is_rejected(model, chunks):
     with replaced(chunk, "OUTPUT_DIR", chunk.OUTPUT_DIR / "missing"):
         expect_error(embed.load_chunks, "FileNotFoundError")
 
-    with tempfile.TemporaryDirectory() as temp:
-        for path in chunk.OUTPUT_DIR.iterdir():
-            document = json.loads(path.read_text(encoding="utf-8"))
-            document["chunks"].append(document["chunks"][0])
-            Path(temp, path.name).write_text(json.dumps(document),
-                                             encoding="utf-8")
-        with replaced(chunk, "OUTPUT_DIR", Path(temp)):
-            expect_error(embed.load_chunks, "duplicate chunk ID")
+    with edited_chunks(lambda document: document["chunks"].append(
+            document["chunks"][0])):
+        expect_error(embed.load_chunks, "duplicate chunk ID")
 
     for vector, message in [
             (np.ones(3, np.float32), "unexpected vector"),
@@ -276,6 +341,7 @@ CHECKS = [check_records_match_chunks, check_known_sources,
           check_token_counts, check_token_limit, check_vectors,
           check_vectors_belong_to_their_text, check_index_metadata,
           check_rebuild_is_identical, check_failures_keep_old_database,
+          check_hash_is_of_the_content_read,
           check_first_failed_build_leaves_nothing,
           check_bad_input_is_rejected]
 
@@ -288,7 +354,7 @@ def run_checks():
     status, errors = run_main()
     assert status == 0, errors
     model = embed.load_model()
-    chunks = embed.load_chunks()
+    chunks, _ = embed.load_chunks()
 
     failures = 0
     for check in CHECKS:
@@ -308,13 +374,13 @@ def main():
     database_path = embed.DATABASE_PATH
     with tempfile.TemporaryDirectory() as temp:
         for module in modules:
-            module.OUTPUT_DIR = Path(temp, module.__name__)
+            setattr(module, "OUTPUT_DIR", Path(temp, module.__name__))
         embed.DATABASE_PATH = Path(temp, "knowledge_base.sqlite")
         try:
             failures = run_checks()
         finally:
             for module, original in zip(modules, originals):
-                module.OUTPUT_DIR = original
+                setattr(module, "OUTPUT_DIR", original)
             embed.DATABASE_PATH = database_path
 
     print(f"{len(CHECKS) - failures} of {len(CHECKS)} checks passed.")

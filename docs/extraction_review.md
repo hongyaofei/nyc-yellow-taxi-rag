@@ -105,7 +105,7 @@ Each chunk has `chunk_id`, `chunk_type` (`field`, `section` or `table`), `text`,
 - `chunks`: one row for each chunk, with `chunk_id` as primary key, the chunk metadata (`pages` as a JSON array), `token_count` and `embedding`.
 - `index_meta`: key and value pairs naming the model, its revision and file hashes, the FastEmbed version, the vector format, the chunk count and one SHA-256 over the three chunk files.
 
-A build writes a new database in a temporary folder, reads it back, and only then moves it to its place. There is no flag for a complete index: a partial one is never at that path.
+A build stops if a chunk file holds no chunks. It writes a new database in a temporary folder, reads it back, and only then moves it to its place, so a build that fails leaves the earlier database as it was. There is no flag for a complete index.
 
 ### Limitations
 
@@ -113,5 +113,6 @@ A build writes a new database in a temporary folder, reads it back, and only the
 - The model revision is not fixed when downloading. If the files are updated upstream, a new download fails the hash check and needs a review.
 - The model directory and tokenizer are read through FastEmbed attributes that are not public. They must be checked again when FastEmbed is upgraded.
 - A database left from an earlier run is not detected as out of date until something compares `index_meta` with the current chunks and model. Retrieval must do this.
+- A chunk file that has lost only some of its chunks is not detected by `embed.py`. `test_embedding.py` checks that the current documents give 38 chunks.
 - Queries get the same treatment as documents: no query prefix is added. Whether to add one is to be decided with retrieval tests.
 - Vectors were identical across rebuilds on one machine. Other hardware may differ slightly.
