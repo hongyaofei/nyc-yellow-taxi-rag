@@ -1,4 +1,4 @@
-# PDF Extraction, Cleaning and Chunking Review
+# Document Processing Review
 
 ## Extraction
 
@@ -74,14 +74,44 @@ The removed text is listed under `excluded` in each output file, and the rewritt
 | Added lines | Every chunk begins with the document title. A table chunk also has the section heading and the header row. |
 | Tables | One chunk for each page of the HVFHS base list. Both have the same `group_id`. |
 | Pages | The pages the chunk's own text comes from. Added lines are not counted: the document title is on page 1, and the section heading and header row of the page 5 table chunk are on page 4. Paragraphs are never split. |
-| Length | No limit is applied here and nothing is cut off. |
+| Length | No limit is applied here and nothing is cut off. `embed.py` checks the token count of every chunk. |
 
 Each chunk has `chunk_id`, `chunk_type` (`field`, `section` or `table`), `text`, `pages`, `section`, `field_name` (dictionary fields only), `group_id` (tables only), `source_file` and `document_date`. There is no source URL: citations use the file name, pages and date. The README lists the source of each file; no link was recorded for the User Guide and the Parquet note.
 
 ### Limitations
 
-- Token lengths have not been measured. They must be checked against the embedding model's limit before embedding, without silent truncation.
 - A question about the whole HVFHS base list needs both table chunks. `group_id` records this, but fetching the other chunk is not implemented yet.
 - The `fare_amount` description links to information on "the following columns". The link is only in that field's chunk.
 - The timeline sub-item keeps its printed `o` marker.
 - Where the green taxis may pick up is only in the 2013 timeline item.
+
+## Embedding and Storage
+
+`embed.py` reads only the chunk output. `test_embedding.py` builds a fresh knowledge base and checks its records, vectors, metadata, rebuilding and failures.
+
+### Model and Length
+
+| Topic | Rule |
+|---|---|
+| Model | `BAAI/bge-small-en-v1.5` as the quantized ONNX files FastEmbed 0.10.0 downloads. The SHA-256 of the model and tokenizer files is checked on every load. |
+| Token limit | The model reads 512 tokens, `[CLS]` and `[SEP]` included, and FastEmbed cuts off the rest without a warning. Every chunk is counted with truncation off before embedding, and any chunk over the limit stops the build. |
+| Current lengths | The longest chunk is `user_guide:table-p4` with 479 tokens, then `user_guide:05` with 402. No chunk has to be split. |
+| Vectors | 384 dimensions, length 1, stored as little-endian 32-bit floats (1,536 bytes). Each text is embedded alone, because in a batch its vector depends slightly on the other texts. |
+
+### Database
+
+`data/processed/knowledge_base.sqlite` has two tables:
+
+- `chunks`: one row for each chunk, with `chunk_id` as primary key, the chunk metadata (`pages` as a JSON array), `token_count` and `embedding`.
+- `index_meta`: key and value pairs naming the model, its revision and file hashes, the FastEmbed version, the vector format, the chunk count and one SHA-256 over the three chunk files.
+
+A build writes a new database in a temporary folder, reads it back, and only then moves it to its place. There is no flag for a complete index: a partial one is never at that path.
+
+### Limitations
+
+- The recorded file hashes come from the first download. They show that a file has changed, not that the first one was authentic.
+- The model revision is not fixed when downloading. If the files are updated upstream, a new download fails the hash check and needs a review.
+- The model directory and tokenizer are read through FastEmbed attributes that are not public. They must be checked again when FastEmbed is upgraded.
+- A database left from an earlier run is not detected as out of date until something compares `index_meta` with the current chunks and model. Retrieval must do this.
+- Queries get the same treatment as documents: no query prefix is added. Whether to add one is to be decided with retrieval tests.
+- Vectors were identical across rebuilds on one machine. Other hardware may differ slightly.

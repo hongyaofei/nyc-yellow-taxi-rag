@@ -7,7 +7,7 @@ A RAG project built on NYC yellow taxi trip data. The current plan:
 1. Understand the data.
 2. Write a data dictionary.
 3. Build a query tool in Python that an LLM can later call. (First tool done: single-trip lookup.)
-4. Answer questions about the TLC documents with cited sources. (Done so far: PDF text extraction, cleaning and chunking.)
+4. Answer questions about the TLC documents with cited sources. (Done so far: PDF text extraction, cleaning, chunking and embedding into a SQLite knowledge base. Retrieval and answering are not built yet.)
 
 ## Data Scope
 
@@ -35,7 +35,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Trip lookup queries the files in `data/raw/` directly with DuckDB. No database server is needed. PDF text is extracted with pdfplumber.
+Trip lookup queries the files in `data/raw/` directly with DuckDB. No database server is needed. PDF text is extracted with pdfplumber. Embeddings are computed locally with FastEmbed and stored in SQLite.
 
 ## Trip Lookup
 
@@ -87,7 +87,7 @@ It writes one JSON file per document to `data/processed/extracted/`, which is no
 
 If a document is missing or unreadable, the script reports it and writes nothing.
 
-What was checked by hand and what is not extracted is recorded in the [extraction and cleaning review](docs/extraction_review.md).
+What was checked by hand and what is not extracted is recorded in the [document processing review](docs/extraction_review.md).
 
 ## Text Cleaning
 
@@ -99,7 +99,7 @@ python clean.py
 
 It writes one JSON file per document to `data/processed/cleaned/`, which is not committed. Each block keeps its page numbers, each document keeps its stated date, and all removed text is listed in the output. The rules are written for these three document versions; a changed file stops the run.
 
-The rules and what they leave out are described in the [extraction and cleaning review](docs/extraction_review.md#cleaning).
+The rules and what they leave out are described in the [document processing review](docs/extraction_review.md#cleaning).
 
 ## Chunking
 
@@ -111,7 +111,27 @@ python chunk.py
 
 It writes one JSON file per document to `data/processed/chunks/`, which is not committed: 38 chunks in total. The data dictionary gives one chunk for each field, the other two documents one for each section, and the User Guide's table of company bases one for each of its two pages. Every chunk keeps its source file, page numbers and document date, so an answer can cite them. If a document cannot be chunked, no file is written and any earlier output stays as it was. If writing itself fails, the output is incomplete and the script says not to use it.
 
-The rules and limitations are described in the [extraction and cleaning review](docs/extraction_review.md#chunking).
+The rules and limitations are described in the [document processing review](docs/extraction_review.md#chunking).
+
+## Knowledge Base
+
+`embed.py` turns the chunks into vectors and stores them with their text and citation metadata:
+
+```bash
+python embed.py
+```
+
+The model is `BAAI/bge-small-en-v1.5`, in the quantized ONNX form FastEmbed provides (384 dimensions). The first run downloads about 64 MB into `data/models/`, which is not committed; its files are checked against recorded SHA-256 values.
+
+`embed.py` reads the existing chunk files and does not check that they are up to date. To rebuild everything from the PDFs, run the steps in order, so that a failed step stops the rest:
+
+```bash
+python extract.py && python clean.py && python chunk.py && python embed.py
+```
+
+The result is `data/processed/knowledge_base.sqlite`, which is not committed. Every build starts from nothing, and the file is replaced only after all chunks have been embedded, stored and read back. If a build fails, an earlier file stays as it was and may no longer match the chunks.
+
+The schema, checks and limitations are described in the [document processing review](docs/extraction_review.md#embedding-and-storage).
 
 ## Known Limitations
 
@@ -131,6 +151,7 @@ python test_trip_lookup.py
 python test_extraction.py
 python test_cleaning.py
 python test_chunking.py
+python test_embedding.py
 ```
 
-The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning and chunking apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`.
+The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning, chunking and embedding apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`. `test_embedding.py` downloads the model if it is not there yet.

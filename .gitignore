@@ -32,3 +32,6 @@ data/raw/
 
 # Generated from the raw files
 data/processed/
+
+# Embedding model, downloaded on first use
+data/models/
