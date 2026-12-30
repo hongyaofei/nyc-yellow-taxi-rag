@@ -155,4 +155,55 @@ No rank changed, so no prefix is added. The questions were too easy to show a ga
 - An unrelated table chunk among the best 3 brings the whole table with it. "What does payment_type 4 mean?" does so.
 - "When did app companies get their own license category?" ranks the expected chunk third, so 3 results leave little margin.
 - The knowledge base is checked when loaded. A rebuild while a program is running is not seen. The stored text of each row is not compared with the chunk files.
+- "In what file format does the TLC website provide trip records?" returns the 2019 User Guide statement (CSV) but not the Parquet note, so the conflict between them is missed and an answer can be outdated. "Are TLC trip records provided as CSV or Parquet files?" finds both.
 - Counting tokens switches truncation off on the model's tokenizer for a moment, so one loaded index should not serve two queries at the same time. This has not been tested.
+
+## Generation
+
+`answer.py` answers a question from the passages that retrieval returns. `test_answer.py` checks the request, the reply check, the citations, the statuses and the log without calling a model.
+
+### Rules
+
+| Topic | Rule |
+|---|---|
+| Model | `claude-opus-5-6` through the `anthropic` SDK, effort `medium`, `max_tokens` 16,000. No server-side fallback to another model. |
+| Evidence | Chunk ID, source file, document date (`undated` if none) and text of each passage, as JSON in its own block of the user message, followed by the question in a second block. No scores or match types. The instructions are only in the system prompt, which says that passages are reference material. |
+| Reply | Structured output: `status`, `answer`, `evidence_ids`. |
+| Reply check | Only a reply that ended normally is read. `answered` needs at least one ID, `insufficient_evidence` none, and every ID must be of this request. Otherwise `invalid_response`, and the project does not ask again. |
+| Citations | Built from the retrieval metadata, never from the model. |
+| Insufficient evidence | Judged by the model. Unless the passages answer the whole question, it is refused without a partial answer. |
+| Version conflicts | Both sides are given with their dates. The prompt notes only that the trip data is January 2024, not how its columns differ from the data dictionary. A conflict or doubt about a date never replaces missing evidence. |
+| Log | One line for each request: ID, status, model, cited chunk IDs, tokens and the reason for failing. No question, answer or key. |
+
+### Model Comparison
+
+`compare_models.py` asks both models ten development questions, kept apart from the evaluation questions, with the same evidence, prompt and settings. The expected status and passages were written from the documents before any model was run. The script scores status and citations; every answer was then read against the documents (AI-assisted).
+
+| | Opus 5.6 | Sonnet 5.6 |
+|---|---|---|
+| Status correct | 10 of 10 | 10 of 10 |
+| Citations correct | 10 of 10 | 10 of 10 |
+| Correct refusals | 2 of 2 | 2 of 2 |
+| Mean response time | 1.77 s | 1.91 s |
+| Cost of the ten questions | $0.099 | $0.056 |
+| Refusals of the airport fee question that added an uncited fact | 0 of 3 | 3 of 3 |
+
+The one difference found was on "How much is the airport_fee?": Sonnet 5.6 said the amount is missing and then, without a citation, where the fee applies. Before that question was run twice more, the rule was set to keep Opus 5.6 if Sonnet 5.6 did it again. It did, so Opus 5.6 is used.
+
+This is a small sample: one run for each question except that one. It does not show that the models are otherwise equal. Costs are token counts at list prices, not a bill. The file format question was reworded before the run, after retrieval showed the limitation above.
+
+### Verification
+
+- The tests use the real SDK client with the network replaced, for every stop reason, API errors, a missing key and the log.
+- "What does payment_type 4 mean?" was answered "Dispute" and cited data dictionary page 1.
+- No factual error was found in the answers of the comparison.
+
+### Limitations
+
+- A valid ID does not show that the passage supports the statement.
+- The text of a refusal is free and can carry facts without a citation. The code cannot detect this.
+- Answers often add that a document is dated after the trip data, also to simple questions.
+- Both models gave the HVFHS license numbers with the guide's date, but not its remark that the companies had a license "or have started the application process".
+- A missing API key is recognized by the text of the SDK's error, which an SDK upgrade can change. A test checks it.
+- The project sets no time limit of its own. The SDK's default is 10 minutes for each attempt, with up to 2 retries.
+- Debug logging of the SDK writes the request, question included.

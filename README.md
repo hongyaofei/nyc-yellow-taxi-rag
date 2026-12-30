@@ -7,7 +7,7 @@ A RAG project built on NYC yellow taxi trip data. The current plan:
 1. Understand the data.
 2. Write a data dictionary.
 3. Build a query tool in Python that an LLM can later call. (First tool done: single-trip lookup.)
-4. Answer questions about the TLC documents with cited sources. (Done so far: PDF text extraction, cleaning, chunking, embedding into a SQLite knowledge base, and retrieval of candidate passages. Answering is not built yet.)
+4. Answer questions about the TLC documents with cited sources. (Done: PDF text extraction, cleaning, chunking, embedding into a SQLite knowledge base, retrieval, and answers from Claude that cite the passages used. A systematic evaluation is not done yet.)
 
 ## Data Scope
 
@@ -35,7 +35,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Trip lookup queries the files in `data/raw/` directly with DuckDB. No database server is needed. PDF text is extracted with pdfplumber. Embeddings are computed locally with FastEmbed and stored in SQLite.
+Trip lookup queries the files in `data/raw/` directly with DuckDB. No database server is needed. PDF text is extracted with pdfplumber. Embeddings are computed locally with FastEmbed and stored in SQLite. Answers are written by Claude through the Anthropic API, which needs a key and costs money.
 
 ## Trip Lookup
 
@@ -167,10 +167,64 @@ The passages are candidates. There is no score threshold, so an unrelated questi
 
 The rules, test results and limitations are described in the [document processing review](docs/extraction_review.md#retrieval).
 
+## Answering
+
+`answer_question` in `answer.py` retrieves passages, sends them with the question to Claude (`claude-opus-5-6`) and returns an answer that cites the passages it used. It needs the knowledge base and an Anthropic API key. The question and the retrieved passages are sent to Anthropic, and each question costs money (about 1 US cent in the comparison runs).
+
+The SDK reads the key from `ANTHROPIC_API_KEY`. Do not put it in the project files. On macOS it can be kept in the Keychain and passed to one command at a time:
+
+```bash
+# Once. Prompts for the key.
+security add-generic-password -a "$USER" -s nyc-taxi-rag-anthropic -T "" -w
+# For each command that needs it.
+ANTHROPIC_API_KEY=$(security find-generic-password -a "$USER" -s nyc-taxi-rag-anthropic -w) python your_script.py
+```
+
+`-T ""` makes macOS ask before the key is read. Choose "Allow", not "Always Allow".
+
+```python
+import logging
+
+import anthropic
+
+import answer
+import retrieve
+
+logging.basicConfig(level=logging.INFO)  # shows the request logs
+index = retrieve.load_index()
+client = anthropic.Anthropic()
+answer.answer_question("What does payment_type 4 mean?", index, client)
+```
+
+The result has:
+
+- `request_id`, `status` and `message` (why there is no answer, otherwise `None`).
+- `answer`: the text, or `None`.
+- `citations`: for each passage used, `chunk_id`, `source_file`, `pages`, `document_date` (`undated` if the document states none) and `text`. They come from the knowledge base, not from the model.
+- `usage`: input and output tokens, or `None` if no reply came back.
+
+| `status` | Meaning |
+|---|---|
+| `answered` | `answer` holds the answer and `citations` the passages the model relied on. |
+| `insufficient_evidence` | The passages do not answer the whole question. `answer` says what is missing. No partial answer is given. |
+| `model_refused` | The model declined to answer. |
+| `invalid_response` | The reply was cut off, had the wrong structure or cited a passage that was not retrieved. |
+| `model_unavailable` | No key, or an error of the API, such as a bad key, no credit, a rate limit or no network. |
+| `failed` | Anything else. |
+
+The statuses of retrieval (`invalid_query`, `query_too_long`, `index_missing`, `index_mismatch`, `failed`) are passed on, and the model is then not called. Problems are reported as a status, not raised.
+
+Each request is logged with its ID, status, model, cited chunk IDs and tokens, but without the question or the answer. The retrieval log has the same ID. Debug logging of the SDK (`ANTHROPIC_LOG=debug`, or a `DEBUG` log level) does write the question.
+
+`compare_models.py` compares Opus 5.6 and Sonnet 5.6 on ten development questions. Without `--run` it only checks retrieval. With `--run` it makes 20 API calls (about $0.2) and saves the answers to `data/processed/model_comparison/`.
+
+The rules, comparison results and limitations are described in the [document processing review](docs/extraction_review.md#generation).
+
 ## Known Limitations
 
 - Only January 2024 is available.
-- Retrieval returns passages for any question, related or not. Whether they answer it is not judged yet.
+- Retrieval returns passages for any question, related or not. The model judges whether they answer it, and it can be wrong. A citation shows which passage was used, not that the passage supports the statement.
+- Retrieval can miss one side of a conflict between documents, so an answer can repeat an outdated statement.
 - A trip can be looked up only by ID. There is no search by time, location or amount yet.
 - IDs are computed at query time, so replacing a data file can make an old ID point to a different record without any error.
 - If a data file is missing, `get_trip` raises an exception instead of returning an `error` result.
@@ -188,6 +242,8 @@ python test_cleaning.py
 python test_chunking.py
 python test_embedding.py
 python test_retrieval.py
+python test_answer.py
+python test_compare_models.py
 ```
 
-The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning, chunking, embedding and retrieval apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`. `test_embedding.py` and `test_retrieval.py` download the model if it is not there yet.
+The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning, chunking, embedding and retrieval apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`. `test_embedding.py` and `test_retrieval.py` download the model if it is not there yet. `test_compare_models.py` reads the chunk files, so run `chunk.py` first. `test_answer.py` and `test_compare_models.py` need no API key and send nothing.
