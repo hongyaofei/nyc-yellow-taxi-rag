@@ -90,7 +90,8 @@ def get_trip(trip_id: str) -> dict:
 
         if record is None:
             count_query = "SELECT count(*) FROM read_parquet(?)"
-            total = connection.execute(count_query, [path]).fetchone()[0]
+            # A count query always returns exactly one row.
+            [(total,)] = connection.execute(count_query, [path]).fetchall()
             return {
                 "error": f"Row {row} is out of range. "
                 f"{month} has rows 0 to {total - 1}."
