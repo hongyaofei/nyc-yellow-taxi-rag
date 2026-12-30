@@ -1,6 +1,7 @@
 """Look up a single NYC yellow taxi trip record by its ID."""
 
 import re
+from datetime import datetime
 from pathlib import Path
 
 import duckdb
@@ -35,6 +36,11 @@ PAYMENT_TYPES = {
     6: "Voided trip",
 }
 
+MISSING_TIME_NOTE = "Duration not calculated: pickup or dropoff time is missing."
+NEGATIVE_DURATION_NOTE = (
+    "Duration not calculated: dropoff time is before pickup time."
+)
+
 TRIP_QUERY = """
     SELECT
         t.VendorID,
@@ -47,6 +53,31 @@ TRIP_QUERY = """
     LEFT JOIN read_csv(?) AS dz ON t.DOLocationID = dz.LocationID
     WHERE t.file_row_number = ?
 """
+
+
+def compute_duration(
+    pickup: datetime | None, dropoff: datetime | None
+) -> tuple[int | None, str | None, str | None]:
+    """Return the duration of a trip.
+
+    Args:
+        pickup: Pickup time, or None if the record has none.
+        dropoff: Dropoff time, or None if the record has none.
+
+    Returns:
+        (seconds, formatted, note). seconds is in whole seconds and formatted
+        looks like "0h 19m 48s"; hours are not rolled over into days. If there
+        is no duration, both are None and note says why. Otherwise note is None.
+    """
+    if pickup is None or dropoff is None:
+        return None, None, MISSING_TIME_NOTE
+    if dropoff < pickup:
+        return None, None, NEGATIVE_DURATION_NOTE
+
+    seconds = int((dropoff - pickup).total_seconds())
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    return seconds, f"{hours}h {minutes}m {secs}s", None
 
 
 def get_trip(trip_id: str) -> dict:
@@ -62,7 +93,9 @@ def get_trip(trip_id: str) -> dict:
             trip_id, vendor_id, vendor, pickup_time, dropoff_time,
             pickup_borough, pickup_zone, dropoff_borough, dropoff_zone,
             trip_distance (miles), total_amount (assumed USD), payment_type,
+            duration_seconds, duration_formatted (see compute_duration),
             notes (list of warnings, empty if there are none).
+        pickup_time and dropoff_time are None if the record has no such time.
         On failure, a dict with a single "error" key describing the problem.
     """
     match = None
@@ -106,15 +139,18 @@ def get_trip(trip_id: str) -> dict:
     notes = []
     if trip["total_amount"] < 0:
         notes.append("Total amount is negative.")
-    if dropoff <= pickup:
+    if pickup is not None and dropoff is not None and dropoff <= pickup:
         notes.append("Dropoff time is not after pickup time.")
+    seconds, formatted, duration_note = compute_duration(pickup, dropoff)
+    if duration_note is not None:
+        notes.append(duration_note)
 
     return {
         "trip_id": trip_id,
         "vendor_id": vendor_id,
         "vendor": VENDORS.get(vendor_id, f"Unrecognized code {vendor_id}"),
-        "pickup_time": str(pickup),
-        "dropoff_time": str(dropoff),
+        "pickup_time": None if pickup is None else str(pickup),
+        "dropoff_time": None if dropoff is None else str(dropoff),
         "pickup_borough": trip["pickup_borough"],
         "pickup_zone": trip["pickup_zone"],
         "dropoff_borough": trip["dropoff_borough"],
@@ -122,5 +158,7 @@ def get_trip(trip_id: str) -> dict:
         "trip_distance": trip["trip_distance"],
         "total_amount": trip["total_amount"],
         "payment_type": PAYMENT_TYPES.get(code, f"Unrecognized code {code}"),
+        "duration_seconds": seconds,
+        "duration_formatted": formatted,
         "notes": notes,
     }

@@ -61,13 +61,17 @@ get_trip("2024-01:0")
     "trip_distance": 1.72,  # miles
     "total_amount": 22.7,  # assumed USD
     "payment_type": "Cash",
+    "duration_seconds": 1188,
+    "duration_formatted": "0h 19m 48s",
     "notes": [],
 }
 ```
 
 A trip ID has the form `YYYY-MM:row`: the month of the data file and the 0-based position of the record in that file.
 
-`notes` warns about a negative total or a dropoff time that is not after the pickup time. The values are returned as recorded.
+The duration is the dropoff time minus the pickup time, computed in Python. `duration_formatted` counts in hours, minutes and seconds, and hours are not rolled over into days. A duration of zero is returned as zero. If the dropoff time is before the pickup time, or a time is missing, both duration fields are `None` and `notes` says why.
+
+`notes` also warns about a negative total or a dropoff time that is not after the pickup time. The recorded values are not corrected, and a very long duration is not flagged.
 
 Invalid input does not raise an exception. The result is a dict with a single `error` key.
 
