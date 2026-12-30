@@ -79,8 +79,9 @@ QUESTIONS = [
              "Says the fare is missing and gives no part of an answer."),
 ]
 
-# A known retrieval defect, kept as it was first worded. It finds only the 2019
-# statement, so no model can report the conflict. It is not sent to a model.
+# A question that semantic search alone fails, kept as it was first worded: it
+# found only the 2019 statement, so no model could report the conflict. Keyword
+# search was added for it later. It is not sent to a model here.
 DEFECT_QUESTION = "In what file format does the TLC website provide trip records?"
 DEFECT_NEED = [["parquet:01"]]
 

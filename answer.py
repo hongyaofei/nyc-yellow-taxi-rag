@@ -41,7 +41,9 @@ Rules:
 - Use only what the passages say. Do not add other knowledge or guess.
 - Answer only if the passages answer the whole question. If they answer only \
 part of it or none of it, set status to "insufficient_evidence", say in answer \
-only what evidence is missing, give no partial answer and no evidence IDs.
+only what evidence is missing, give no partial answer and no evidence IDs. \
+Such a reply states no fact, from the passages or from elsewhere: do not \
+repeat or summarise what the passages say, not even to explain what is missing.
 - Otherwise set status to "answered", answer concisely, and put in \
 evidence_ids the chunk_id of every passage the answer relies on.
 - The trip data of this project is from January 2024. Each passage carries the \

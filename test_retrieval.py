@@ -107,6 +107,48 @@ def check_field_name_matching_rules(index):
         assert named_fields(index, query) == expected, query
 
 
+def check_keyword_scores(index):
+    texts = ["cash tip", "cash cash fare", "tolls", "cash"]
+    scores = retrieve.keyword_scores(texts, "Tolls, cash?")
+    # The rare word outweighs the common one, and a repeat adds to the score.
+    assert scores[2] > scores[1] > 0 and scores[2] > scores[3] > 0, scores
+    assert retrieve.keyword_scores(texts, "zebra") == [0.0] * 4
+    assert retrieve.keyword_scores(texts, "TOLLS tolls") == (
+        retrieve.keyword_scores(texts, "tolls"))
+    assert retrieve.words_of("The mta_tax, in 2019!") == [
+        "the", "mta_tax", "in", "2019"]
+
+
+def check_keyword_matches_are_limited(index):
+    assert retrieve.keyword_matches(index, "zebra ???") == []
+    found = retrieve.keyword_matches(index, "What is charged for tolls?")
+    assert len(found) == retrieve.KEYWORD_TOP_K == 2, found
+
+
+def check_keyword_search_finds_the_missed_side(index):
+    """Semantic search alone misses the Parquet note for this wording.
+
+    The wording is the one that showed the defect, so this guards the fix and
+    says nothing about other wordings.
+    """
+    query = "In what file format does the TLC website provide trip records?"
+    semantic = [item["chunk_id"]
+                for item in retrieve.semantic_search(index, query)]
+    assert "parquet:01" not in semantic, semantic
+    by_id = {item["chunk_id"]: item for item in retrieve.search(index, query)}
+    assert by_id["parquet:01"]["match_type"] == "keyword", by_id
+    assert isinstance(by_id["parquet:01"]["similarity"], float)
+    assert set(semantic) <= set(by_id), by_id
+
+
+def check_no_passage_is_returned_twice(index):
+    for item in index.chunks:
+        for query in [item["text"], f"{item['field_name']} cash trip"]:
+            ids = [result["chunk_id"]
+                   for result in retrieve.search(index, query)]
+            assert len(ids) == len(set(ids)), (query, ids)
+
+
 def check_exact_and_semantic_results_are_merged(index):
     query = "How do tip_amount and extra column relate to cash?"
     semantic = retrieve.semantic_search(index, query)
@@ -115,9 +157,13 @@ def check_exact_and_semantic_results_are_merged(index):
     named = ["data_dictionary:extra", "data_dictionary:tip_amount"]
     added = [item["chunk_id"] for item in semantic
              if item["chunk_id"] not in named]
-    assert ids == named + added, ids
+    worded = [index.chunks[position]["chunk_id"]
+              for position in retrieve.keyword_matches(index, query)]
+    worded = [name for name in worded if name not in named + added]
+    assert ids == named + added + worded, ids
     assert [result["match_type"] for result in results] == (
-        ["exact_field"] * 2 + ["semantic"] * len(added)), results
+        ["exact_field"] * 2 + ["semantic"] * len(added)
+        + ["keyword"] * len(worded)), results
     assert all(isinstance(result["similarity"], float) for result in results)
 
 
@@ -134,18 +180,32 @@ def check_named_field_is_returned_beyond_the_top(index):
 
 
 def check_table_is_returned_whole(index):
+    """Without keyword results, so that only the group adds the other part."""
     by_id = {item["chunk_id"]: item for item in index.chunks}
     parts = ["user_guide:table-p4", "user_guide:table-p5"]
-    for hit in parts:
-        results = retrieve.search(index, by_id[hit]["text"], top_k=1)
-        assert [result["chunk_id"] for result in results] == parts, results
-        for result in results:
-            if result["chunk_id"] == hit:
-                assert result["match_type"] == "semantic", result
-                assert result["similarity"] > 0.9999, result
-            else:
-                assert result["match_type"] == "group_expansion", result
-                assert result["similarity"] is None, result
+    with replaced(retrieve, "KEYWORD_TOP_K", 0):
+        for hit in parts:
+            results = retrieve.search(index, by_id[hit]["text"], top_k=1)
+            assert [r["chunk_id"] for r in results] == parts, results
+            for result in results:
+                if result["chunk_id"] == hit:
+                    assert result["match_type"] == "semantic", result
+                    assert result["similarity"] > 0.9999, result
+                else:
+                    assert result["match_type"] == "group_expansion", result
+                    assert result["similarity"] is None, result
+
+
+def check_a_keyword_hit_brings_the_whole_table(index):
+    with replaced(retrieve, "keyword_matches", lambda index, query: [
+            position for position, item in enumerate(index.chunks)
+            if item["chunk_id"] == "user_guide:table-p5"]):
+        results = retrieve.search(index, "How do I open a Parquet file?",
+                                  top_k=1)
+    tables = {result["chunk_id"]: result["match_type"] for result in results
+              if result["group_id"]}
+    assert tables == {"user_guide:table-p4": "group_expansion",
+                      "user_guide:table-p5": "keyword"}, results
 
 
 def check_table_parts_both_found_are_not_repeated(index):
@@ -310,9 +370,14 @@ CHECKS = [check_index_holds_every_chunk, check_results_are_the_closest_vectors,
           check_results_carry_their_source, check_a_chunk_finds_itself,
           check_known_questions, check_every_field_name_is_matched,
           check_field_name_matching_rules,
+          check_keyword_scores,
+          check_keyword_matches_are_limited,
+          check_keyword_search_finds_the_missed_side,
+          check_no_passage_is_returned_twice,
           check_exact_and_semantic_results_are_merged,
           check_named_field_is_returned_beyond_the_top,
           check_table_is_returned_whole,
+          check_a_keyword_hit_brings_the_whole_table,
           check_table_parts_both_found_are_not_repeated,
           check_missing_database_is_not_created,
           check_changed_chunks_are_rejected,

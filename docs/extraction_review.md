@@ -118,7 +118,7 @@ A build stops if a chunk file holds no chunks. It writes a new database in a tem
 
 ## Retrieval
 
-`retrieve.py` reads the knowledge base and the chunk files. `test_retrieval.py` checks the index check, ranking, field matching, merging, table groups, statuses and log.
+`retrieve.py` reads the knowledge base and the chunk files. `test_retrieval.py` checks the index check, ranking, field matching, keyword search, merging, table groups, statuses and log.
 
 ### Rules
 
@@ -126,9 +126,10 @@ A build stops if a chunk file holds no chunks. It writes a new database in a tem
 |---|---|
 | Index check | Once at load, `index_meta` is compared as a whole with the values rebuilt from the current model and chunk files, and the row count with the chunk count. The database is opened read-only. |
 | Semantic search | Cosine similarity of the query to all 38 vectors, best 3. No score threshold. |
+| Keyword search | BM25 (k1 1.5, b 0.75) of the query words against all chunk texts, best 2, in pure Python. A chunk that shares no word with the query is never added. |
 | Field names | A named data dictionary field is returned whatever its rank. Whole words, case ignored. `extra` counts only in quotes or next to "field" or "column". |
-| Merging | Named fields first, then the best 3 semantic results that are not among them. |
-| Tables | A hit on one part of a table returns all parts in page order. The added parts do not use a place among the 3. |
+| Merging | Named fields first, then the best 3 semantic results that are not among them, then the best 2 keyword results that are in neither. |
+| Tables | A hit on one part of a table returns all parts in page order. The added parts do not use up a place among the semantic or keyword results. |
 | Query | An empty query, or one over 512 tokens, is rejected. |
 | Log | One line for each request: ID, status, and the chunk IDs, match types and scores or the reason for failing. The query is left out. |
 
@@ -151,11 +152,12 @@ No rank changed, so no prefix is added. The questions were too easy to show a ga
 ### Limitations
 
 - Results are candidates. A high rank does not show that a passage answers the question, and there is no "no results" status.
-- "Is there an extra field for tolls?" matches the field `extra`. "fare amount", written with a space, is not an exact match and depends on semantic search.
-- An unrelated table chunk among the best 3 brings the whole table with it. "What does payment_type 4 mean?" does so.
+- "Is there an extra field for tolls?" matches the field `extra`. "fare amount", written with a space, is not an exact match and depends on semantic and keyword search.
+- Common words are not removed from keyword search, so it often adds unrelated passages.
+- An unrelated table chunk among the results brings the whole table with it. "What does payment_type 4 mean?" does so.
 - "When did app companies get their own license category?" ranks the expected chunk third, so 3 results leave little margin.
 - The knowledge base is checked when loaded. A rebuild while a program is running is not seen. The stored text of each row is not compared with the chunk files.
-- "In what file format does the TLC website provide trip records?" returns the 2019 User Guide statement (CSV) but not the Parquet note, so the conflict between them is missed and an answer can be outdated. "Are TLC trip records provided as CSV or Parquet files?" finds both.
+- Retrieval can still miss one side of a conflict. Semantic search alone missed the Parquet note for "In what file format does the TLC website provide trip records?" (ranked 13th), which is why keyword search was added. It depends on shared words: "Does the TLC publish its trip records as CSV?" ranks that note 6th by keywords, outside the best 2.
 - Counting tokens switches truncation off on the model's tokenizer for a moment, so one loaded index should not serve two queries at the same time. This has not been tested.
 
 ## Generation
@@ -171,7 +173,7 @@ No rank changed, so no prefix is added. The questions were too easy to show a ga
 | Reply | Structured output: `status`, `answer`, `evidence_ids`. |
 | Reply check | Only a reply that ended normally is read. `answered` needs at least one ID, `insufficient_evidence` none, and every ID must be of this request. Otherwise `invalid_response`, and the project does not ask again. |
 | Citations | Built from the retrieval metadata, never from the model. |
-| Insufficient evidence | Judged by the model. Unless the passages answer the whole question, it is refused without a partial answer. |
+| Insufficient evidence | Judged by the model. Unless the passages answer the whole question, it is refused without a partial answer, and the refusal is asked to state no fact. |
 | Version conflicts | Both sides are given with their dates. The prompt notes only that the trip data is January 2024, not how its columns differ from the data dictionary. A conflict or doubt about a date never replaces missing evidence. |
 | Log | One line for each request: ID, status, model, cited chunk IDs, tokens and the reason for failing. No question, answer or key. |
 
@@ -190,6 +192,8 @@ No rank changed, so no prefix is added. The questions were too easy to show a ga
 
 The one difference found was on "How much is the airport_fee?": Sonnet 5.6 said the amount is missing and then, without a citation, where the fee applies. Before that question was run twice more, the rule was set to keep Opus 5.6 if Sonnet 5.6 did it again. It did, so Opus 5.6 is used.
 
+The comparison was run before keyword search and the rule on refusals were added.
+
 This is a small sample: one run for each question except that one. It does not show that the models are otherwise equal. Costs are token counts at list prices, not a bill. The file format question was reworded before the run, after retrieval showed the limitation above.
 
 ### Verification
@@ -201,7 +205,7 @@ This is a small sample: one run for each question except that one. It does not s
 ### Limitations
 
 - A valid ID does not show that the passage supports the statement.
-- The text of a refusal is free and can carry facts without a citation. The code cannot detect this.
+- The text of a refusal is free and can carry facts without a citation. The prompt asks it not to, but the code cannot detect it.
 - Answers often add that a document is dated after the trip data, also to simple questions.
 - Both models gave the HVFHS license numbers with the guide's date, but not its remark that the companies had a license "or have started the application process".
 - A missing API key is recognized by the text of the SDK's error, which an SDK upgrade can change. A test checks it.

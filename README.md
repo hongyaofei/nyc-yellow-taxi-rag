@@ -7,7 +7,7 @@ A RAG project built on NYC yellow taxi trip data. The current plan:
 1. Understand the data.
 2. Write a data dictionary.
 3. Build a query tool in Python that an LLM can later call. (First tool done: single-trip lookup.)
-4. Answer questions about the TLC documents with cited sources. (Done: PDF text extraction, cleaning, chunking, embedding into a SQLite knowledge base, retrieval, and answers from Claude that cite the passages used. A systematic evaluation is not done yet.)
+4. Answer questions about the TLC documents with cited sources. (Done: PDF text extraction, cleaning, chunking, embedding into a SQLite knowledge base, retrieval, answers from Claude that cite the passages used, and an [evaluation on ten questions](docs/evaluation.md).)
 
 ## Data Scope
 
@@ -149,7 +149,7 @@ retrieve.get_passages("What does payment_type 4 mean?", index)
 
 The result has `request_id`, `status`, `message` and `results`. Each result is a chunk with its text, source file, pages, document date, section and other metadata, plus:
 
-- `match_type`: `exact_field` (the query names the data dictionary field), `semantic` (one of the 3 chunks closest in meaning) or `group_expansion` (another part of a table that was found).
+- `match_type`: `exact_field` (the query names the data dictionary field), `semantic` (one of the 3 chunks closest in meaning), `keyword` (one of the 2 chunks that best match the words of the query, by BM25) or `group_expansion` (another part of a table that was found).
 - `similarity`: the cosine similarity to the query, or `None` for `group_expansion`.
 
 | `status` | Meaning |
@@ -218,6 +218,8 @@ Each request is logged with its ID, status, model, cited chunk IDs and tokens, b
 
 `compare_models.py` compares Opus 5.6 and Sonnet 5.6 on ten development questions. Without `--run` it only checks retrieval. With `--run` it makes 20 API calls (about $0.2) and saves the answers to `data/processed/model_comparison/`.
 
+`evaluate.py` asks the ten questions of the [evaluation](docs/evaluation.md). Without `--run` it only checks retrieval. With `--run` it makes 10 API calls (about $0.11) and saves the raw results to `data/processed/evaluation/`.
+
 The rules, comparison results and limitations are described in the [document processing review](docs/extraction_review.md#generation).
 
 ## Known Limitations
@@ -244,6 +246,7 @@ python test_embedding.py
 python test_retrieval.py
 python test_answer.py
 python test_compare_models.py
+python test_evaluate.py
 ```
 
-The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning, chunking, embedding and retrieval apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`. `test_embedding.py` and `test_retrieval.py` download the model if it is not there yet. `test_compare_models.py` reads the chunk files, so run `chunk.py` first. `test_answer.py` and `test_compare_models.py` need no API key and send nothing.
+The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning, chunking, embedding and retrieval apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`. `test_embedding.py` and `test_retrieval.py` download the model if it is not there yet. `test_compare_models.py` and `test_evaluate.py` read the chunk files, so run `chunk.py` first. `test_answer.py`, `test_compare_models.py` and `test_evaluate.py` need no API key and send nothing.

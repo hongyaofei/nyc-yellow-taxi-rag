@@ -2,9 +2,10 @@
 
 The knowledge base is used only if it was built from the current chunk files
 with the current model. A query that names a data dictionary field gets that
-field, and every query is also compared with every stored vector. A table that
-is split over chunks is returned whole. The passages returned are candidates: a
-high rank does not show that a passage answers the question.
+field, and every query is also compared with every stored vector and, by the
+words it shares with them (BM25), with every chunk text. A table that is split
+over chunks is returned whole. The passages returned are candidates: a high
+rank does not show that a passage answers the question.
 
 get_passages reports problems as a status instead of raising. Each request is
 logged with its ID, status and hits, but without the query.
@@ -14,9 +15,11 @@ Run embed.py first.
 
 import json
 import logging
+import math
 import re
 import sqlite3
 import uuid
+from collections import Counter
 from contextlib import closing
 from typing import NamedTuple
 
@@ -26,6 +29,11 @@ from fastembed import TextEmbedding
 import embed
 
 TOP_K = 3
+KEYWORD_TOP_K = 2
+# The usual BM25 settings: how fast repeats of a word stop counting, and how
+# much a long chunk is marked down.
+BM25_K1 = 1.5
+BM25_B = 0.75
 
 # Field names that are also everyday words. They count only when the query marks
 # them as a field: in quotes, or next to "field" or "column".
@@ -134,6 +142,38 @@ def semantic_search(index, query, top_k=TOP_K):
             for position in closest(scores, top_k)]
 
 
+def words_of(text):
+    """Return the words of a text in lower case. A field name is one word."""
+    return re.findall(r"[a-z0-9_]+", text.lower())
+
+
+def keyword_scores(texts, query):
+    """Return the BM25 score of the query against every text.
+
+    A word counts for more the fewer texts hold it. A text that shares no word
+    with the query scores 0.
+    """
+    counts = [Counter(words_of(text)) for text in texts]
+    mean_length = sum(sum(count.values()) for count in counts) / len(counts)
+    scores = [0.0] * len(counts)
+    for word in set(words_of(query)):
+        holders = sum(word in count for count in counts)
+        rarity = math.log(1 + (len(counts) - holders + 0.5) / (holders + 0.5))
+        for position, count in enumerate(counts):
+            length = sum(count.values())
+            damping = BM25_K1 * (1 - BM25_B + BM25_B * length / mean_length)
+            scores[position] += (rarity * count[word] * (BM25_K1 + 1)
+                                 / (count[word] + damping))
+    return scores
+
+
+def keyword_matches(index, query):
+    """Return the positions of the best KEYWORD_TOP_K chunks by words."""
+    scores = keyword_scores([item["text"] for item in index.chunks], query)
+    best = sorted(range(len(scores)), key=lambda position: -scores[position])
+    return [position for position in best[:KEYWORD_TOP_K] if scores[position]]
+
+
 def names_field(query, field_name):
     """Say whether the query names a field as a whole word, ignoring case."""
     name = re.escape(field_name)
@@ -167,14 +207,17 @@ def search(index, query, top_k=TOP_K):
     """Return the candidate passages for a query.
 
     Named fields come first, then the top_k semantic results that are not among
-    them. The other parts of a table are added beside the part that was found,
-    without taking a place among the top_k.
+    them, then the best keyword results that are in neither. The other parts of
+    a table are added beside the part that was found, without taking a place.
+    similarity is the cosine similarity, also for a keyword result.
     """
     scores = similarities(index, query)
     found = {position: "exact_field"
              for position in exact_matches(index, query)}
     for position in closest(scores, top_k):
         found.setdefault(position, "semantic")
+    for position in keyword_matches(index, query):
+        found.setdefault(position, "keyword")
 
     results = {}  # by position, in the order they are returned
     for position in found:
