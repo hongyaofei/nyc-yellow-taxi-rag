@@ -7,7 +7,7 @@ A RAG project built on NYC yellow taxi trip data. The current plan:
 1. Understand the data.
 2. Write a data dictionary.
 3. Build a query tool in Python that an LLM can later call. (First tool done: single-trip lookup.)
-4. Answer questions about the TLC documents with cited sources. (Done so far: PDF text extraction, cleaning, chunking and embedding into a SQLite knowledge base. Retrieval and answering are not built yet.)
+4. Answer questions about the TLC documents with cited sources. (Done so far: PDF text extraction, cleaning, chunking, embedding into a SQLite knowledge base, and retrieval of candidate passages. Answering is not built yet.)
 
 ## Data Scope
 
@@ -133,9 +133,44 @@ The result is `data/processed/knowledge_base.sqlite`, which is not committed. Ev
 
 The schema, checks and limitations are described in the [document processing review](docs/extraction_review.md#embedding-and-storage).
 
+## Retrieval
+
+`get_passages` in `retrieve.py` returns the passages that may answer a question in English. It needs the knowledge base.
+
+```python
+import logging
+
+import retrieve
+
+logging.basicConfig(level=logging.INFO)  # shows the request log
+index = retrieve.load_index()  # once: loads the model, checks the knowledge base
+retrieve.get_passages("What does payment_type 4 mean?", index)
+```
+
+The result has `request_id`, `status`, `message` and `results`. Each result is a chunk with its text, source file, pages, document date, section and other metadata, plus:
+
+- `match_type`: `exact_field` (the query names the data dictionary field), `semantic` (one of the 3 chunks closest in meaning) or `group_expansion` (another part of a table that was found).
+- `similarity`: the cosine similarity to the query, or `None` for `group_expansion`.
+
+| `status` | Meaning |
+|---|---|
+| `ok` | `results` holds candidate passages. |
+| `invalid_query` | The query is not a text, or is empty. |
+| `query_too_long` | The query is over the model's 512 tokens. It is rejected, not cut off. |
+| `index_missing` | There is no knowledge base. Run `python embed.py`. |
+| `index_mismatch` | The knowledge base does not match the current chunks or model. Run `python embed.py`. |
+| `failed` | Anything else, such as an unreadable database. |
+
+Problems are reported as a status, not raised. `load_index` itself raises on failure; calling `get_passages` without an index reports the same failures as a status, but loads the model on every call.
+
+The passages are candidates. There is no score threshold, so an unrelated question also gets results. Each request is logged with its ID, status and hits, but without the query.
+
+The rules, test results and limitations are described in the [document processing review](docs/extraction_review.md#retrieval).
+
 ## Known Limitations
 
 - Only January 2024 is available.
+- Retrieval returns passages for any question, related or not. Whether they answer it is not judged yet.
 - A trip can be looked up only by ID. There is no search by time, location or amount yet.
 - IDs are computed at query time, so replacing a data file can make an old ID point to a different record without any error.
 - If a data file is missing, `get_trip` raises an exception instead of returning an `error` result.
@@ -152,6 +187,7 @@ python test_extraction.py
 python test_cleaning.py
 python test_chunking.py
 python test_embedding.py
+python test_retrieval.py
 ```
 
-The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning, chunking and embedding apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`. `test_embedding.py` downloads the model if it is not there yet.
+The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning, chunking, embedding and retrieval apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`. `test_embedding.py` and `test_retrieval.py` download the model if it is not there yet.

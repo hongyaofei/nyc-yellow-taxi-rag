@@ -80,7 +80,7 @@ Each chunk has `chunk_id`, `chunk_type` (`field`, `section` or `table`), `text`,
 
 ### Limitations
 
-- A question about the whole HVFHS base list needs both table chunks. `group_id` records this, but fetching the other chunk is not implemented yet.
+- A question about the whole HVFHS base list needs both table chunks. `group_id` records this, and retrieval returns both.
 - The `fare_amount` description links to information on "the following columns". The link is only in that field's chunk.
 - The timeline sub-item keeps its printed `o` marker.
 - Where the green taxis may pick up is only in the 2013 timeline item.
@@ -112,7 +112,47 @@ A build stops if a chunk file holds no chunks. It writes a new database in a tem
 - The recorded file hashes come from the first download. They show that a file has changed, not that the first one was authentic.
 - The model revision is not fixed when downloading. If the files are updated upstream, a new download fails the hash check and needs a review.
 - The model directory and tokenizer are read through FastEmbed attributes that are not public. They must be checked again when FastEmbed is upgraded.
-- A database left from an earlier run is not detected as out of date until something compares `index_meta` with the current chunks and model. Retrieval must do this.
+- `embed.py` does not tell whether an existing database is out of date. `retrieve.py` does when it loads it.
 - A chunk file that has lost only some of its chunks is not detected by `embed.py`. `test_embedding.py` checks that the current documents give 38 chunks.
-- Queries get the same treatment as documents: no query prefix is added. Whether to add one is to be decided with retrieval tests.
 - Vectors were identical across rebuilds on one machine. Other hardware may differ slightly.
+
+## Retrieval
+
+`retrieve.py` reads the knowledge base and the chunk files. `test_retrieval.py` checks the index check, ranking, field matching, merging, table groups, statuses and log.
+
+### Rules
+
+| Topic | Rule |
+|---|---|
+| Index check | Once at load, `index_meta` is compared as a whole with the values rebuilt from the current model and chunk files, and the row count with the chunk count. The database is opened read-only. |
+| Semantic search | Cosine similarity of the query to all 38 vectors, best 3. No score threshold. |
+| Field names | A named data dictionary field is returned whatever its rank. Whole words, case ignored. `extra` counts only in quotes or next to "field" or "column". |
+| Merging | Named fields first, then the best 3 semantic results that are not among them. |
+| Tables | A hit on one part of a table returns all parts in page order. The added parts do not use a place among the 3. |
+| Query | An empty query, or one over 512 tokens, is rejected. |
+| Log | One line for each request: ID, status, and the chunk IDs, match types and scores or the reason for failing. The query is left out. |
+
+### Query Prefix
+
+The model card of `bge-small-en-v1.5` suggests, as an option, the query prefix "Represent this sentence for searching relevant passages: ". `compare_prefix.py` compares semantic search with and without it on 14 English questions whose expected chunks were chosen before the first run.
+
+| | Without | With |
+|---|---|---|
+| Expected chunk in the top 3 | 14 | 14 |
+| Expected chunk ranked first | 13 | 13 |
+
+No rank changed, so no prefix is added. The questions were too easy to show a gain: this does not show that the prefix has no effect.
+
+### Verification
+
+- The pages and content of sample results were compared with the PDFs: `payment_type` (data dictionary page 1), the base table (User Guide pages 4 and 5), the FHV section (pages 3 and 4), the data timeline (page 1) and the R example (Parquet note page 1).
+- Two unrelated questions had best scores of about 0.5. A chunk that does answer a question scored as low as 0.585 in the samples, so no threshold was set.
+
+### Limitations
+
+- Results are candidates. A high rank does not show that a passage answers the question, and there is no "no results" status.
+- "Is there an extra field for tolls?" matches the field `extra`. "fare amount", written with a space, is not an exact match and depends on semantic search.
+- An unrelated table chunk among the best 3 brings the whole table with it. "What does payment_type 4 mean?" does so.
+- "When did app companies get their own license category?" ranks the expected chunk third, so 3 results leave little margin.
+- The knowledge base is checked when loaded. A rebuild while a program is running is not seen. The stored text of each row is not compared with the chunk files.
+- Counting tokens switches truncation off on the model's tokenizer for a moment, so one loaded index should not serve two queries at the same time. This has not been tested.
