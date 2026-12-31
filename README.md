@@ -316,20 +316,20 @@ For data quality issues, see the [data dictionary](docs/data_dictionary.md).
 
 ## Tests
 
-With the data files and the three documents in `data/raw/`, run:
+With the data files and the three documents in `data/raw/`, run these from the project root:
 
 ```bash
-python test_trip_lookup.py
-python test_extraction.py
-python test_cleaning.py
-python test_chunking.py
-python test_embedding.py
-python test_retrieval.py
-python test_answer.py
-python test_compare_models.py
-python test_evaluate.py
-python test_agent.py
-python test_app.py
+python -m tests.test_trip_lookup
+python -m tests.test_extraction
+python -m tests.test_cleaning
+python -m tests.test_chunking
+python -m tests.test_embedding
+python -m tests.test_retrieval
+python -m tests.test_answer
+python -m tests.test_compare_models
+python -m tests.test_evaluate
+python -m tests.test_agent
+python -m tests.test_app
 ```
 
-The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning, chunking, embedding and retrieval apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`. `test_embedding.py` and `test_retrieval.py` download the model if it is not there yet. `test_compare_models.py` and `test_evaluate.py` read the chunk files, so run `chunk.py` first. `test_answer.py`, `test_compare_models.py`, `test_evaluate.py` and `test_agent.py` need no API key and send nothing. `test_agent.py` reads the January 2024 files. `test_app.py` needs those files and the knowledge base, and also sends nothing; it does not check how the page looks in a browser.
+The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning, chunking, embedding and retrieval apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `tests/test_extraction.py`. `tests/test_embedding.py` and `tests/test_retrieval.py` download the model if it is not there yet. `tests/test_compare_models.py` and `tests/test_evaluate.py` read the chunk files, so run `chunk.py` first. `tests/test_answer.py`, `tests/test_compare_models.py`, `tests/test_evaluate.py` and `tests/test_agent.py` need no API key and send nothing. `tests/test_agent.py` reads the January 2024 files. `tests/test_app.py` needs those files and the knowledge base, and also sends nothing; it does not check how the page looks in a browser.

@@ -1,4 +1,4 @@
-"""Tests for retrieve.py. Run with: python test_retrieval.py
+"""Tests for retrieve.py. Run with: python -m tests.test_retrieval
 
 The expected chunk of each question was written before the search was run. The
 model is downloaded into data/models/ if it is not there yet.
@@ -20,7 +20,7 @@ import clean
 import embed
 import extract
 import retrieve
-from test_embedding import edited_chunks, expect_error, replaced, run_main
+from tests.test_embedding import edited_chunks, expect_error, replaced, run_main
 
 QUESTIONS = {
     "How did the passenger pay for the trip?": "data_dictionary:payment_type",

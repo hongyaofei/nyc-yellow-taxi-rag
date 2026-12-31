@@ -1,4 +1,4 @@
-"""Tests for compare_models.py. Run with: python test_compare_models.py
+"""Tests for compare_models.py. Run with: python -m tests.test_compare_models
 
 Retrieval and the model are replaced, so no key is needed and nothing is sent.
 The chunk files from chunk.py are read to check the expected chunk IDs.
@@ -18,7 +18,7 @@ import answer
 import compare_models as compare
 import embed
 import retrieve
-from test_answer import USAGE, fake_client, reply, retrieval
+from tests.test_answer import USAGE, fake_client, reply, retrieval
 
 OPUS, SONNET = compare.MODELS
 

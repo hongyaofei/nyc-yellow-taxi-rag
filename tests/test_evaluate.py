@@ -1,4 +1,4 @@
-"""Tests for evaluate.py. Run with: python test_evaluate.py
+"""Tests for evaluate.py. Run with: python -m tests.test_evaluate
 
 Retrieval and the model are replaced, so no key is needed and nothing is sent.
 The chunk files from chunk.py are read to check the expected chunk IDs.
@@ -17,7 +17,7 @@ import httpx2
 import answer
 import embed
 import evaluate
-from test_answer import fake_client, reply, retrieval
+from tests.test_answer import fake_client, reply, retrieval
 
 # The passages that the replaced retrieval of test_answer returns.
 ITEM = evaluate.question(1, "What is Cash?", "answered", [["a:01"]])

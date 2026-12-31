@@ -1,4 +1,4 @@
-"""Tests for agent.py. Run with: python test_agent.py
+"""Tests for agent.py. Run with: python -m tests.test_agent
 
 The model is replaced by a fake network layer under the real SDK client, so no
 request leaves the machine and no key is needed. Its replies are written by

@@ -1,4 +1,4 @@
-"""Tests for embed.py. Run with: python test_embedding.py
+"""Tests for embed.py. Run with: python -m tests.test_embedding
 
 Expected page numbers and dates were written by hand from viewing the PDF
 pages. The model is downloaded into data/models/ if it is not there yet.

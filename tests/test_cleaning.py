@@ -1,4 +1,4 @@
-"""Tests for clean.py. Run with: python test_cleaning.py
+"""Tests for clean.py. Run with: python -m tests.test_cleaning
 
 Expected values were written by hand from viewing the PDF pages.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import clean
 import extract
-from test_extraction import FIELD_CODES, FIELD_NAMES
+from tests.test_extraction import FIELD_CODES, FIELD_NAMES
 
 DATES = {
     clean.DICTIONARY: "2026-11-05",

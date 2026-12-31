@@ -1,4 +1,4 @@
-"""Tests for app.py. Run with: python test_app.py
+"""Tests for app.py. Run with: python -m tests.test_app
 
 The page runs in Streamlit's AppTest, without a browser. No request leaves the
 machine and no key is needed. Most checks replace agent.ask, the index and the
@@ -26,10 +26,10 @@ import agent
 import answer
 import app
 import retrieve
-from test_agent import called, fake_client, text_block
+from tests.test_agent import called, fake_client, text_block
 from trip_lookup import get_trip
 
-FOLDER = Path(__file__).parent
+FOLDER = Path(__file__).parent.parent
 SECRET = "sk-ant-zebra-secret"
 INDEX, CLIENT = object(), object()
 CITATION = {"chunk_id": "a:01", "source_file": "a_b.pdf", "pages": [1],

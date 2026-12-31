@@ -1,4 +1,4 @@
-"""Tests for extract.py. Run with: python test_extraction.py
+"""Tests for extract.py. Run with: python -m tests.test_extraction
 
 Expected values were written by hand from viewing the PDF pages.
 """

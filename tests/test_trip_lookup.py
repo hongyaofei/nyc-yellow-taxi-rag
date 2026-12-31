@@ -1,4 +1,4 @@
-"""Tests for get_trip. Run with: python test_trip_lookup.py
+"""Tests for get_trip. Run with: python -m tests.test_trip_lookup
 
 Expected values are written out by hand. They were read from the raw files
 without using get_trip's query, and code names come from the data dictionary.

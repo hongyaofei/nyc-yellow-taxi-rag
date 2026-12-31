@@ -1,4 +1,4 @@
-"""Tests for answer.py. Run with: python test_answer.py
+"""Tests for answer.py. Run with: python -m tests.test_answer
 
 The retrieval results are written by hand and retrieval itself is replaced: no
 model, key or knowledge base is needed. The model is replaced by a fake network layer under the real SDK

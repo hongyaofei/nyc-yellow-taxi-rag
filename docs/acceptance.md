@@ -10,8 +10,8 @@ None of these sent a request to the Anthropic API.
 
 | Check | How | Result |
 |---|---|---|
-| Page behaviour | `python test_app.py`: statuses, empty input, the question as typed, citations, hidden reasons, duplicate presses, one question at a time | 17 of 17 passed |
-| Real agent, index and trip data | The last two checks of `test_app.py`, with a fake network layer | The passage shown equals the chunk in the knowledge base; the record shown equals `get_trip` |
+| Page behaviour | `python -m tests.test_app`: statuses, empty input, the question as typed, citations, hidden reasons, duplicate presses, one question at a time | 17 of 17 passed |
+| Real agent, index and trip data | The last two checks of `tests/test_app.py`, with a fake network layer | The passage shown equals the chunk in the knowledge base; the record shown equals `get_trip` |
 | Existing tests | The other ten test files | All passed |
 | Types | `pyright` | 0 errors |
 | Rebuild | `extract.py`, `clean.py`, `chunk.py`, `embed.py` from the three PDFs | 38 chunks; chunk files and database content the same as before |
@@ -19,7 +19,7 @@ None of these sent a request to the Anthropic API.
 | No key, and a made-up key | `app.py` with `ANTHROPIC_LOG=debug` and the API address set to a closed local port | Fixed message and request ID on the page; no question or key in the log |
 | Listening address | `lsof` on the running server | `127.0.0.1` only |
 
-The repeated-press check found a defect that the page tests of that time did not: two presses arriving almost together could send the question twice, because Streamlit can stop a callback where it uses `st.session_state`. It is fixed and `test_app.py` covers it.
+The repeated-press check found a defect that the page tests of that time did not: two presses arriving almost together could send the question twice, because Streamlit can stop a callback where it uses `st.session_state`. It is fixed and `tests/test_app.py` covers it.
 
 ## Browser checks with the real model
 
@@ -47,4 +47,4 @@ Also seen by the owner on the page, on the same questions:
 
 ## Not checked in the browser
 
-The failure messages, such as a missing key or knowledge base, are covered by `test_app.py`. The missing key was also tried against a running server by a script. None of them was looked at in a browser.
+The failure messages, such as a missing key or knowledge base, are covered by `tests/test_app.py`. The missing key was also tried against a running server by a script. None of them was looked at in a browser.

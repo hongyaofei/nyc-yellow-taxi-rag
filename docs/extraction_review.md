@@ -4,7 +4,7 @@
 
 All 9 pages of the three source PDFs were compared visually with the output of `extract.py` (pdfplumber 0.11.11, AI-assisted). No missing text or misplaced table cells were found. The owner also checked three places against the PDFs and found them consistent: three data dictionary fields, the HVFHS table where it continues from User Guide page 4 to page 5, and the reading order beside the map on page 3.
 
-The exact file versions are pinned by SHA-256 in `clean.py` and `test_extraction.py`.
+The exact file versions are pinned by SHA-256 in `clean.py` and `tests/test_extraction.py`.
 
 ### Content That Exists Only in Images
 
@@ -29,7 +29,7 @@ If an evaluation question depends on any of these, this decision needs to be rev
 
 ## Cleaning
 
-`clean.py` reads only the extraction output. The cleaned output of all three documents was compared with the PDF pages (AI-assisted), and `test_cleaning.py` checks that the kept text, the removed text and the recorded edits add up to the extracted text, that the text is in the original order, and that each block is labelled with the pages it comes from. Whitespace is ignored by these checks, so word and paragraph breaks are covered only by the tests on selected passages.
+`clean.py` reads only the extraction output. The cleaned output of all three documents was compared with the PDF pages (AI-assisted), and `tests/test_cleaning.py` checks that the kept text, the removed text and the recorded edits add up to the extracted text, that the text is in the original order, and that each block is labelled with the pages it comes from. Whitespace is ignored by these checks, so word and paragraph breaks are covered only by the tests on selected passages.
 
 ### Rules
 
@@ -63,7 +63,7 @@ The removed text is listed under `excluded` in each output file, and the rewritt
 
 ## Chunking
 
-`chunk.py` reads only the cleaning output. `test_chunking.py` checks that every heading, paragraph and table row is in a chunk once and in its original order, apart from the added title and header lines.
+`chunk.py` reads only the cleaning output. `tests/test_chunking.py` checks that every heading, paragraph and table row is in a chunk once and in its original order, apart from the added title and header lines.
 
 ### Rules
 
@@ -87,7 +87,7 @@ Each chunk has `chunk_id`, `chunk_type` (`field`, `section` or `table`), `text`,
 
 ## Embedding and Storage
 
-`embed.py` reads only the chunk output. `test_embedding.py` builds a fresh knowledge base and checks its records, vectors, metadata, rebuilding and failures.
+`embed.py` reads only the chunk output. `tests/test_embedding.py` builds a fresh knowledge base and checks its records, vectors, metadata, rebuilding and failures.
 
 ### Model and Length
 
@@ -113,12 +113,12 @@ A build stops if a chunk file holds no chunks. It writes a new database in a tem
 - The model revision is not fixed when downloading. If the files are updated upstream, a new download fails the hash check and needs a review.
 - The model directory and tokenizer are read through FastEmbed attributes that are not public. They must be checked again when FastEmbed is upgraded.
 - `embed.py` does not tell whether an existing database is out of date. `retrieve.py` does when it loads it.
-- A chunk file that has lost only some of its chunks is not detected by `embed.py`. `test_embedding.py` checks that the current documents give 38 chunks.
+- A chunk file that has lost only some of its chunks is not detected by `embed.py`. `tests/test_embedding.py` checks that the current documents give 38 chunks.
 - Vectors were identical across rebuilds on one machine. Other hardware may differ slightly.
 
 ## Retrieval
 
-`retrieve.py` reads the knowledge base and the chunk files. `test_retrieval.py` checks the index check, ranking, field matching, keyword search, merging, table groups, statuses and log.
+`retrieve.py` reads the knowledge base and the chunk files. `tests/test_retrieval.py` checks the index check, ranking, field matching, keyword search, merging, table groups, statuses and log.
 
 ### Rules
 
@@ -162,7 +162,7 @@ No rank changed, so no prefix is added. The questions were too easy to show a ga
 
 ## Generation
 
-`answer.py` answers a question from the passages that retrieval returns. `test_answer.py` checks the request, the reply check, the citations, the statuses and the log without calling a model.
+`answer.py` answers a question from the passages that retrieval returns. `tests/test_answer.py` checks the request, the reply check, the citations, the statuses and the log without calling a model.
 
 ### Rules
 

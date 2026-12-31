@@ -1,4 +1,4 @@
-"""Tests for chunk.py. Run with: python test_chunking.py
+"""Tests for chunk.py. Run with: python -m tests.test_chunking
 
 Expected values were written by hand from viewing the PDF pages.
 """
@@ -12,7 +12,7 @@ from pathlib import Path
 import chunk
 import clean
 import extract
-from test_extraction import FIELD_NAMES
+from tests.test_extraction import FIELD_NAMES
 
 TITLES = {
     clean.DICTIONARY: "Data Dictionary – Yellow Taxi Trip Records",
