@@ -1,0 +1,13 @@
+[server]
+# Every question costs money, so the page is not served to the network.
+address = "localhost"
+# No prompt for an email address and no browser window at start.
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# An unexpected error shows no message and no traceback on the page.
+showErrorDetails = "none"
+toolbarMode = "minimal"

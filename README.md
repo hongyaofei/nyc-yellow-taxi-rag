@@ -9,6 +9,7 @@ A RAG project built on NYC yellow taxi trip data. The current plan:
 3. Build a query tool in Python that an LLM can later call. (First tool done: single-trip lookup.)
 4. Answer questions about the TLC documents with cited sources. (Done: PDF text extraction, cleaning, chunking, embedding into a SQLite knowledge base, retrieval, answers from Claude that cite the passages used, and an [evaluation on ten questions](docs/evaluation.md).)
 5. Let one question reach the right tool. (Done: an [agent](#agent) that looks up a trip or answers from the documents.)
+6. Put both on a simple page. (Done: a local [web page](#web-page). It passed an [end-to-end check](docs/acceptance.md) in a browser with the real model.)
 
 ## Data Scope
 
@@ -36,7 +37,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Trip lookup queries the files in `data/raw/` directly with DuckDB. No database server is needed. PDF text is extracted with pdfplumber. Embeddings are computed locally with FastEmbed and stored in SQLite. Answers are written by Claude through the Anthropic API, which needs a key and costs money.
+Trip lookup queries the files in `data/raw/` directly with DuckDB. No database server is needed. PDF text is extracted with pdfplumber. Embeddings are computed locally with FastEmbed and stored in SQLite. Answers are written by Claude through the Anthropic API, which needs a key and costs money. The web page uses Streamlit.
 
 ## Trip Lookup
 
@@ -271,6 +272,36 @@ The result has `request_id`, `status`, `message`, `route` (the tool), `answer`, 
 
 The log traces each question under one request ID: the routing reply, the tool and its arguments, retrieval and generation for a document question, and the final status. Questions, answers and record values are not logged, and an argument that is not a well-formed ID or month is replaced by `<invalid>`.
 
+## Web Page
+
+`app.py` is a local page for asking the [agent](#agent) one question at a time. It needs the files in `data/raw/`, the knowledge base and an API key, and each question costs money. With the key in the Keychain (see [Answering](#answering)):
+
+```bash
+ANTHROPIC_API_KEY=$(security find-generic-password -a "$USER" -s nyc-taxi-rag-anthropic -w) streamlit run app.py
+```
+
+Open <http://localhost:8501> and stop the server with Ctrl+C. The server holds the key until then. The page takes no key and shows none.
+
+| Outcome | What the page shows |
+|---|---|
+| Trip answer | The answer, and the raw record of `get_trip` to check it against. |
+| Document answer | The answer, and each cited passage with its file, pages and document date. |
+| Insufficient evidence | What is missing, without citations. |
+| Unsupported or incomplete question | The fixed reply or the lookup error. |
+| Empty question | A prompt to type one. Nothing is sent. |
+| Failure | A fixed message. The reason is only in the terminal. |
+
+Each result has a request ID that is also in the terminal log. The log has no question or answer text, and the page keeps the SDK's debug logging off even if `ANTHROPIC_LOG` is set.
+
+The settings in `.streamlit/config.toml` serve the page to this machine only, send no usage statistics to Streamlit and keep error details out of the browser.
+
+Questions run one at a time, on one thread shared by all browser tabs, because the retrieval code changes a setting of the shared tokenizer while it counts tokens. While a question is running, Ask is disabled and a second press is ignored.
+
+- A slow call makes the questions of other tabs wait.
+- Reloading or closing the tab does not cancel a question already sent. It still runs and is billed.
+- The knowledge base is loaded at the first question, which is therefore slower. Restart the server after rebuilding it.
+- Only the last result is shown. There is no history.
+
 ## Known Limitations
 
 - Only January 2024 is available.
@@ -298,6 +329,7 @@ python test_answer.py
 python test_compare_models.py
 python test_evaluate.py
 python test_agent.py
+python test_app.py
 ```
 
-The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning, chunking, embedding and retrieval apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`. `test_embedding.py` and `test_retrieval.py` download the model if it is not there yet. `test_compare_models.py` and `test_evaluate.py` read the chunk files, so run `chunk.py` first. `test_answer.py`, `test_compare_models.py`, `test_evaluate.py` and `test_agent.py` need no API key and send nothing. `test_agent.py` reads the January 2024 files.
+The expected values for trip lookup apply to the January 2024 files listed above. Those for extraction, cleaning, chunking, embedding and retrieval apply to the exact document versions whose SHA-256 is recorded in `clean.py` and `test_extraction.py`. `test_embedding.py` and `test_retrieval.py` download the model if it is not there yet. `test_compare_models.py` and `test_evaluate.py` read the chunk files, so run `chunk.py` first. `test_answer.py`, `test_compare_models.py`, `test_evaluate.py` and `test_agent.py` need no API key and send nothing. `test_agent.py` reads the January 2024 files. `test_app.py` needs those files and the knowledge base, and also sends nothing; it does not check how the page looks in a browser.

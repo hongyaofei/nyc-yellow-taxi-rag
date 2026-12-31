@@ -35,3 +35,6 @@ data/processed/
 
 # Embedding model, downloaded on first use
 data/models/
+
+# Streamlit's secrets file; this project keeps no secrets in files
+.streamlit/secrets.toml
