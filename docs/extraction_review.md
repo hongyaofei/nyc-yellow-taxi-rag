@@ -76,7 +76,7 @@ The removed text is listed under `excluded` in each output file, and the rewritt
 | Pages | The pages the chunk's own text comes from. Added lines are not counted: the document title is on page 1, and the section heading and header row of the page 5 table chunk are on page 4. Paragraphs are never split. |
 | Length | No limit is applied here and nothing is cut off. `embed.py` checks the token count of every chunk. |
 
-Each chunk has `chunk_id`, `chunk_type` (`field`, `section` or `table`), `text`, `pages`, `section`, `field_name` (dictionary fields only), `group_id` (tables only), `source_file` and `document_date`. There is no source URL: citations use the file name, pages and date. The README lists the source of each file; no link was recorded for the User Guide and the Parquet note.
+Each chunk has `chunk_id`, `chunk_type` (`field`, `section` or `table`), `text`, `pages`, `section`, `field_name` (dictionary fields only), `group_id` (tables only), `source_file` and `document_date`. There is no source URL: citations use the file name, pages and date. The README lists the source of each file.
 
 ### Limitations
 

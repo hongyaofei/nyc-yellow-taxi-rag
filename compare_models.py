@@ -2,7 +2,7 @@
 
 The expected status and evidence of every question were written from the three
 documents before a model was run. These are development questions, kept apart
-from the Phase 4 evaluation questions.
+from the evaluation questions.
 
 The script scores the status and the cited passages. Whether an answer is
 right and supported by those passages is checked by hand in the saved file.

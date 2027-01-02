@@ -1,6 +1,6 @@
 # End-to-end acceptance
 
-The [web page](../README.md#web-page) is checked in two parts: offline, and in a browser with the real model.
+The [web page](reference.md#web-page) is checked in two parts: offline, and in a browser with the real model.
 
 Status: passed. The owner confirmed the browser checks and passed the gate on 2026-12-30.
 
